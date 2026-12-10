@@ -1,6 +1,7 @@
 # unraid-cli
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Release](https://img.shields.io/github/v/release/lrvy/unraid-cli?include_prereleases&label=release)](https://github.com/lrvy/unraid-cli/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/COVERAGE.md)
 
@@ -33,8 +34,9 @@ NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
 | Local backend | Native adapters for Docker, libvirt, mdcmd, emhttp and host tools | ✅ |
 | Official GraphQL read path | Version probe and `system.info.get` on 7.4.1 | ✅ |
 | Plugin packaging | `.txz`, `.plg`, CA template, SHA-256, install/upgrade/remove test | ✅ |
+| Plugin release assets | Versioned package and checksums published under Releases | ✅ |
 | TLS and service lifecycle | Remote TLS listener, rc script, config file | ✅ |
-| Plugin publish and CA listing | Release assets, CA submission and store review | 🚧 |
+| CA listing | Community Applications submission and store review | 🚧 |
 | Live NAS acceptance | Real 7.4.1 host install, key reads/writes and reboot checks | 🚧 |
 | 7.4.1 VM acceptance | QEMU/USB trial install, upgrade, uninstall | 🚧 |
 | GraphQL write paths | Mutations and wider official-API coverage | 🗓 |
