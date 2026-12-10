@@ -1,5 +1,7 @@
 # unraid-cli
 
+[English](README.md) · [项目契约](docs/SPEC.md) · [动作覆盖表](docs/COVERAGE.md)
+
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/lrvy/unraid-cli?include_prereleases&label=release)](https://github.com/lrvy/unraid-cli/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
