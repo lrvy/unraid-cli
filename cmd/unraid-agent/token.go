@@ -31,6 +31,11 @@ func tokenCommand(dir string, args []string, out io.Writer) error {
 	}
 	state.PolicyVersion++
 	switch args[0] {
+	case "init":
+		if len(args) != 1 {
+			return errors.New("token init takes no arguments")
+		}
+		return config.Save(dir, state)
 	case "issue":
 		fs := flag.NewFlagSet("issue", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)

@@ -1,76 +1,169 @@
 # unraid-cli
 
-[简体中文](README.zh-CN.md) · [Action coverage](docs/COVERAGE.md) · [Contract](docs/SPEC.md)
+[![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/COVERAGE.md)
 
-An independent NAS-side agent and remote CLI for token-scoped Unraid management with verifiable write receipts.
+Token-scoped remote management for **Unraid 7.4.1+**, with verifiable write receipts.
 
-## Features and gaps
+`unraid-cli` combines a NAS-side service with a Go CLI. It exposes a narrow,
+permission-filtered API for common Unraid operations, so automation can preview a
+change, execute it once, and look up the result after a disconnect.
 
-M1 and M2a implement 40 actions across nine domains, with permission-filtered discovery, short-lived plans, durable idempotent runs, artifact transfer and write-only credential intake. Agent/CLI **v0.1.0 (development)**; API `/api/v2`; OpenAPI 3.0.3. **Unraid 7.4.1+ is the minimum supported release**; the two registered GraphQL reads are validated against 7.4.1 (official API `4.37.12`), not a blanket compatibility claim for future OS/API majors. v0.1 deliberately does **not** provide backward compatibility: pre-7.4.1 is unsupported (old GraphQL APIs are rejected), and plan files written before backend pinning are rejected rather than migrated. No end-to-end plugin install on a NAS has been verified yet. No CA package, local settings UI, container exec, official API integration, crash reconciliation worker or automated state retention yet. See [coverage](docs/COVERAGE.md) for simulated evidence rather than projected coverage.
+## Features
 
-Use `--adapters fake` (or `UNRAID_ADAPTERS=fake`) for an in-memory backend; the default is `native`. The mock does not execute host tools. In addition to M1’s `host` and full container IDs, token targets now accept `vm:UUID`, `disk:stable-id`, `share:name`, `plugin:id` and `user:name`. Action inputs use the unprefixed native ID. Omit `target` on an inventory query only with an unrestricted target grant; a scoped caller selects one target explicitly. `identity.share_access.update` needs both the user and **every** share in its `shares` array.
+- **40 actions across nine domains** — storage, shares, Docker, VMs, network,
+  identity, software, hardware and system.
+- **Scoped tokens** — action, target, domain and global policy are checked on
+  every request.
+- **Plans and receipts** — writes are bound to a short-lived plan; each target
+  returns `succeeded`, `failed`, `partial` or `unknown` with read-back evidence.
+- **Durable by design** — request IDs and receipts survive process restarts.
+- **Permission-filtered discovery** — `GET /api/v2/info`, `/domains`,
+  `/workflows` and OpenAPI 3.0.3 expose only what the token can use.
+- **Local execution** — the service calls the Docker Engine, libvirt, native
+  tools and the official Unraid GraphQL API; clients never receive host
+  credentials.
+- **Single static binary** — no Node, Python or package manager on the NAS.
 
-Plugin changes are disabled unless the local admin supplies `--approved-plugin /absolute/path/to/id.plg` (repeatable). Use a private, administrator-controlled path: approval pins the manifest digest at startup, not the safety of its installation scripts. Share-access batches use atomic directory exchange on Linux amd64. An unsupported filesystem causes failure, never a series of partial replacements. Coordinate config changes with other local managers; the agent lock does not serialize external writers.
+## Requirements
 
-`identity.credential.set` takes a one-use `credential_ref` from `POST /credentials` (target `user:name`), not a password in a workflow input. Its run evidence is a new expiring write-only reference; this does **not** change a Unix password. Network settings report saved configuration, not proof that a new address is reachable. Notification send confirms local notifier acceptance, not remote delivery. OS update check reads local version/cache data without contacting an update service.
+- Unraid **7.4.1 or newer**
+- Linux **amd64**
+- Go **1.27** for source builds
+- TLS certificate and key for remote access
 
-## How this differs from the official CLI
+## Install
 
-`unraid-api` administers the official API service locally. This CLI talks only to its own agent; the agent calls the local Docker Engine and OS, not an external service. It is not an official Unraid product.
+### Plugin
 
-## Local install and token administration
-
-On Linux with Go 1.27, run `make build`. One agent process owns one private state directory on a filesystem supporting atomic rename and fsync. The following local command initializes `state/state.json` (global `read_only`) and issues a read token. Keep token files off shared storage; transfer them privately to the client.
+Build the release artifacts:
 
 ```sh
-TOKEN_ID=$(dist/unraid-agent --state-dir state token issue --out reader.token --label reader)
-dist/unraid-agent --state-dir state          # foreground, loopback HTTP by default
+make package
 ```
 
-Set `listen`, `tls_cert` and `tls_key` locally and restart for HTTPS; non-loopback listeners require TLS. Other policy settings are reloaded on each request. To revoke, run `dist/unraid-agent --state-dir state token revoke "$TOKEN_ID"`. Issue a fresh token before revoking the old one for rotation. Serialize local config edits and use atomic replacement.
+Install `dist/unraid-cli.plg` through **Plugins → Install Plugin**, or install
+directly from the published URL:
 
-## First query
+```text
+https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/unraid-cli.plg
+```
 
-In another shell (loopback development example):
+The plugin installs the service to `/usr/local/sbin/unraid-agent`, stores its
+configuration in `/boot/config/plugins/unraid-cli/`, and keeps private state in
+`/mnt/user/appdata/unraid-cli/state/`.
+
+### From source
+
+```sh
+git clone https://github.com/lrvy/unraid-cli.git
+cd unraid-cli
+make build
+```
+
+Outputs:
+
+- `dist/unraid-agent` — NAS service and local token administration
+- `dist/unraid-cli` — remote client
+
+## Quick start
+
+Create a read-only token and start the service:
+
+```sh
+dist/unraid-agent --state-dir state token issue \
+  --out reader.token --label reader
+dist/unraid-agent --state-dir state
+```
+
+Query it:
 
 ```sh
 agent=http://127.0.0.1:9443
 cli() { dist/unraid-cli --server "$agent" --token-file reader.token --json "$@"; }
+
 cli info
 cli workflows
 cli call system.info --action get --input '{}'
 ```
 
-## Write and look up a run
-
-Synthetic target below: replace it only with the full ID of a disposable, authorized container. The admin must first set `mode` to `read_write`, restrict the `domains` map as appropriate, and increment `policy_version`. A domain can **narrow**, never widen, the global ceiling. `actions` and `targets` in a token record are intersections: `null` means unrestricted, `[]` denies all. Grant only what the token needs.
+Create a scoped write token and stop a disposable container:
 
 ```sh
 id=$(printf '%064x' 1)
-dist/unraid-agent --state-dir state token issue --out operator.token --label operator \
-  --actions docker.inspect.get,docker.lifecycle.stop --targets "$id"
+
+dist/unraid-agent --state-dir state token issue \
+  --out operator.token --label operator \
+  --actions docker.inspect.get,docker.lifecycle.stop \
+  --targets "$id"
+
 op() { dist/unraid-cli --server "$agent" --token-file operator.token --json "$@"; }
 input=$(printf '{"target":"%s"}' "$id")
-op workflow describe docker.lifecycle
+
 op call docker.lifecycle --action stop --input "$input" --apply 2>request.id
 op run lookup "$(cat request.id)"
 ```
 
-`call --apply` prints the request UUID before posting; stdout is JSON. Without `--apply` the CLI refuses non-read actions without posting. Use `plan docker.lifecycle --action stop --input @input.json` then `call ... --apply --plan ID` for a separate preflight. Retry by request ID, not by generating a new mutation. A successful HTTP exchange does not imply a successful operation: inspect `status` and each target's `evidence`. A crash can leave `pending` or `running`; never assume that means no mutation occurred.
+`--apply` prints the request ID to stderr and the JSON receipt to stdout. Retry
+with the same request ID; a retry returns the existing receipt instead of
+dispatching again.
 
-## Security and wire conventions
+## Configuration
 
-- Prefer `--token-file` over command-line secrets. Use verified HTTPS remotely. `--insecure` disables TLS verification and is for tests only.
-- Plans bind subject, action, input hash, all targets and native versions, policy and expiry (300 seconds). Rechecking a native version needs a read; failed validation causes no native writes. Docker has no compare-and-swap lifecycle endpoint: external actors can still race the inspect/change interval.
-- Action POST body: `{"input":{...},"plan":"..."}`. Plan POST: `{"action":"stop","input":{...}}`. Writes require `Idempotency-Key`; the same subject/key/input returns the existing record. Batch lifecycle input uses `targets` instead of `target`; all targets are checked before dispatch.
-- `system.exec.host` uses exact absolute argv arrays from `exec_allowlist`, no shell expansion, a 1–300 second timeout and a 64 KiB cap per output stream. Configure only trusted binaries with safe arguments, never interpreters with open-ended input. Runs use the service identity (UID/GID 65534 if the service is root). Output is recorded: do not pass credentials via argv.
-- Artifacts: raw POST with `X-Filename` or multipart with the file first. Optional `X-Action` / `X-Target` bind scope (default `system.info.get` / `host`). Limit 16 MiB per upload, one-hour expiry; the owner must still have that grant to download. Admins should monitor disk usage and clean expired files. Credentials use a separate POST with `action`, `target`, `secret`; refs expire after five minutes and do not survive restart.
-- Local state and Docker socket access are privileged. Protect the state directory and use separate, narrowly scoped tokens. The agent does not log request bodies, tokens or credential values.
+Plugin settings live in `/boot/config/plugins/unraid-cli/unraid-cli.cfg`:
 
-## Development and contributions
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `SERVICE` | `enable` | Set to `disable` to stop the service at boot. |
+| `STATE_DIR` | `/mnt/user/appdata/unraid-cli/state` | Private state directory. |
+| `LISTEN` | `127.0.0.1:9443` | HTTP listener; remote addresses require TLS. |
+| `TLS_CERT` | empty | PEM certificate path. |
+| `TLS_KEY` | empty | PEM private-key path. |
 
-`make test` runs vet and race tests; `make build` creates both binaries; `make openapi` dumps the complete offline contract; `make version` reports the development version. No network or third-party Go modules needed. Add catalog definitions, observations from a local adapter, permission checks and synthetic tests for each new action; update the coverage matrix separately from real-NAS evidence.
+Restart with `/etc/rc.d/rc.unraid-cli restart`. The log is at
+`/var/log/unraid-cli.log`.
 
-## License and public references
+## Documentation
 
-MIT. Independent implementation; references: [WebUI](https://github.com/unraid/webgui), [official API](https://docs.unraid.net/API/), [official CLI](https://docs.unraid.net/API/cli/), [Unraid Management Agent](https://github.com/tinkerologie/unraid-management-agent) (Go plugin structure).
+| Document | Contents |
+| --- | --- |
+| [`docs/SPEC.md`](docs/SPEC.md) | Product contract and acceptance criteria |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, backends and design boundaries |
+| [`docs/COVERAGE.md`](docs/COVERAGE.md) | Action-by-action test status and evidence |
+| [`docs/RELATED.md`](docs/RELATED.md) | Prior-art review and design boundaries |
+
+## Development
+
+```sh
+make test          # go vet + go test -race
+make build         # build both binaries
+make openapi       # generate the OpenAPI document
+make package       # build the plugin and CLI artifacts
+make package-test  # verify install, upgrade and removal
+```
+
+Project layout:
+
+```text
+cmd/unraid-agent/      NAS service and local token commands
+cmd/unraid-cli/        remote client
+internal/catalog/      action definitions and OpenAPI
+internal/server/       HTTP API, plans, runs and artifacts
+internal/adapters/     native and synthetic backends
+internal/backends/     GraphQL and local backend selection
+packaging/             .plg, service script and CA metadata
+scripts/               packaging and offline install tests
+```
+
+The Go core is standard-library only. Tests use synthetic Docker and filesystem
+backends and do not write to the host.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for development setup, tests and the
+pull-request checklist. Security reports follow [`SECURITY.md`](SECURITY.md).
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).

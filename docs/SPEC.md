@@ -155,7 +155,6 @@ unraid-cli run lookup "$REQUEST_ID"
 | [Unraid WebUI 源码](https://github.com/unraid/webgui) | 从页面控件追到表单、脚本或原生管理器，确定动作的副作用和可观察结果。 |
 | [官方 API 文档](https://docs.unraid.net/API/) · [官方 API 源码](https://github.com/unraid/api) | 核对目标 OS 对应的 GraphQL 字段、参数、权限和返回语义。 |
 | [官方 CLI 参考](https://docs.unraid.net/API/cli/) | 核实 `unraid-api` 本机命令的职责，撰写功能差异。 |
-| [Unraid Management Agent](https://github.com/tinkerologie/unraid-management-agent) | 参考公开的 Go 插件结构、接口和 MIT 许可。个人项目独立编写，README 如实注明参考来源。 |
 
 ## 建议使用的技能（Suggested skills）
 

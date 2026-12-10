@@ -15,8 +15,7 @@ control plane  ── auth / policy / catalog / plans / runs / artifacts
         ▼
 backend resolver  ── picks one backend per action at preflight time
         ├─ GraphQLBackend   official API (7.4.1+, primary)
-        ├─ LocalBackend     mdcmd, /boot config, libvirt, /sys (gaps only)
-        └─ AgentBackend     optional tinkerologie REST if installed (read-only)
+        └─ LocalBackend     mdcmd, /boot config, libvirt, /sys (gaps only)
 ```
 
 The control plane never talks to a backend directly from a handler. Every action
@@ -46,9 +45,6 @@ resolver returns `(backend, native_version)` and the plan pins both.
 - **LocalBackend**: argv-only exec and atomic file writes for gaps the official
   API does not cover (mdcmd array ops, /boot share configs, libvirt snapshots,
   /sys sensors). Same interfaces as GraphQL so the catalog is backend-agnostic.
-- **AgentBackend** (optional): if tinkerologie's agent is present, reuse its
-  read-only collectors (hardware, UPS, metrics) instead of re-implementing them.
-  Never used for writes.
 
 ## Unraid 8 readiness
 
@@ -93,9 +89,8 @@ its native evidence and its denial path.
 - One source of truth for actions (`internal/catalog`) generates OpenAPI; never
   hand-edit generated documents.
 - Backends are interfaces with fakes; every test runs offline.
-- Borrowed MIT code (e.g. tinkerologie collectors) is vendored under
-  `internal/thirdparty/<project>` with LICENSE + attribution, never linked from a
-  moving branch.
+- Third-party code is vendored only with a compatible license and attribution;
+  do not link to a moving branch.
 - A fork of an upstream project is allowed only if it replaces a whole layer
   (e.g. a maintained GraphQL client); partial forks that must track upstream
   weekly are rejected.

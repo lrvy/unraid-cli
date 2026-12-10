@@ -1,0 +1,53 @@
+<?xml version='1.0' standalone='yes'?>
+<!DOCTYPE PLUGIN [
+<!ENTITY name        "unraid-cli">
+<!ENTITY author      "lrvy">
+<!ENTITY version     "@VERSION@">
+<!ENTITY pluginURL   "https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/unraid-cli.plg">
+<!ENTITY github      "lrvy/unraid-cli">
+]>
+<PLUGIN name="&name;"
+        author="&author;"
+        version="&version;"
+        pluginURL="&pluginURL;"
+        icon="cog"
+        min="7.4.1"
+        support="https://github.com/&github;/issues"
+        project="https://github.com/&github;"
+        readme="https://github.com/&github;#readme">
+
+<CHANGES>
+<![CDATA[
+### @VERSION@
+- Initial packaged release for Unraid 7.4.1+.
+- Token-scoped local API for 40 actions across nine domains.
+- Durable preflight, idempotent dispatch and read-back receipts.
+- Local configuration at /boot/config/plugins/unraid-cli/unraid-cli.cfg.
+]]>
+</CHANGES>
+
+<!-- The release package is downloaded once to /boot and verified before install. -->
+<FILE Name="/boot/config/plugins/unraid-cli/@PKG@">
+<URL>@URL@</URL>
+<SHA256>@SHA256@</SHA256>
+</FILE>
+
+<!-- Install/upgrade. The same manifest is replayed on boot; install.sh is idempotent. -->
+<FILE Run="/bin/bash">
+<INLINE>
+<![CDATA[
+@INSTALL_SCRIPT@
+]]>
+</INLINE>
+</FILE>
+
+<!-- Remove. User configuration and state are intentionally preserved. -->
+<FILE Run="/bin/bash" Method="remove">
+<INLINE>
+<![CDATA[
+@REMOVE_SCRIPT@
+]]>
+</INLINE>
+</FILE>
+
+</PLUGIN>

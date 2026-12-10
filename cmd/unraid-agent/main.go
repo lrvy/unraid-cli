@@ -24,6 +24,9 @@ func main() {
 	v := flag.Bool("version", false, "print version")
 	spec := flag.Bool("openapi", false, "print complete offline catalog")
 	mode := flag.String("adapters", os.Getenv("UNRAID_ADAPTERS"), "backend: native (default) or fake")
+	listen := flag.String("listen", "", "override listen address (default: state setting)")
+	tlsCert := flag.String("tls-cert", "", "TLS certificate path (requires --tls-key)")
+	tlsKey := flag.String("tls-key", "", "TLS private key path (requires --tls-cert)")
 	var approved []string
 	flag.Func("approved-plugin", "approved absolute local .plg file (repeatable; none by default)", func(p string) error { approved = append(approved, p); return nil })
 	flag.Parse()
@@ -48,11 +51,11 @@ func main() {
 	if flag.NArg() != 0 {
 		log.Fatal("unknown agent command")
 	}
-	if e := serve(*dir, *mode, approved); e != nil {
+	if e := serve(*dir, *mode, *listen, *tlsCert, *tlsKey, approved); e != nil {
 		log.Fatal(e)
 	}
 }
-func serve(dir, mode string, approved []string) error {
+func serve(dir, mode, listen, cert, key string, approved []string) error {
 	var a adapters.Adapters
 	switch mode {
 	case "", "native":
@@ -73,6 +76,15 @@ func serve(dir, mode string, approved []string) error {
 	state, e := config.Load(dir)
 	if e != nil {
 		return e
+	}
+	if (cert == "") != (key == "") {
+		return errors.New("--tls-cert and --tls-key must be set together")
+	}
+	if listen != "" {
+		state.Listen = listen
+	}
+	if cert != "" {
+		state.Cert, state.Key = cert, key
 	}
 	httpd := &http.Server{Addr: state.Listen, Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
 	if state.Cert != "" {
