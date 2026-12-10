@@ -8,23 +8,42 @@ Token-scoped remote management for **Unraid 7.4.1+**, with verifiable write rece
 
 `unraid-cli` combines a NAS-side service with a Go CLI. It exposes a narrow,
 permission-filtered API for common Unraid operations, so automation can preview a
-change, execute it once, and look up the result after a disconnect.
+change, execute it once, and look up the result after a disconnect. The current
+catalog contains 40 actions across nine domains.
 
-## Features
+## Features and status
 
-- **40 actions across nine domains** — storage, shares, Docker, VMs, network,
-  identity, software, hardware and system.
-- **Scoped tokens** — action, target, domain and global policy are checked on
-  every request.
-- **Plans and receipts** — writes are bound to a short-lived plan; each target
-  returns `succeeded`, `failed`, `partial` or `unknown` with read-back evidence.
-- **Durable by design** — request IDs and receipts survive process restarts.
-- **Permission-filtered discovery** — `GET /api/v2/info`, `/domains`,
-  `/workflows` and OpenAPI 3.0.3 expose only what the token can use.
-- **Local execution** — the service calls the Docker Engine, libvirt, native
-  tools and the official Unraid GraphQL API; clients never receive host
-  credentials.
-- **Single static binary** — no Node, Python or package manager on the NAS.
+Status legend: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned.
+“Done” means implemented and covered by the current synthetic test suite; live
+NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
+
+| Area | Capabilities | Status |
+| --- | --- | --- |
+| Control plane | Token auth, global/domain policy, action catalog, OpenAPI 3.0.3 | ✅ |
+| Durable execution | Short-lived plans, idempotency keys, per-target receipts, restart lookup | ✅ |
+| Storage | Array status, disks/SMART, parity, pool maintenance | ✅ |
+| Shares | List, config, file listing, access updates | ✅ |
+| Docker | Inspect, start, stop, restart | ✅ |
+| Virtual machines | List, start, stop, snapshot | ✅ |
+| Network | Interfaces, routes, host settings | ✅ |
+| Identity | Users, share access, write-only credential references | ✅ |
+| Software | Plugin inventory/install/remove, OS update check | ✅ |
+| Hardware | Sensors, USB, UPS | ✅ |
+| System | Host info, time, notifications, diagnostics, host exec | ✅ |
+| Local backend | Native adapters for Docker, libvirt, mdcmd, emhttp and host tools | ✅ |
+| Official GraphQL read path | Version probe and `system.info.get` on 7.4.1 | ✅ |
+| Plugin packaging | `.txz`, `.plg`, CA template, SHA-256, install/upgrade/remove test | ✅ |
+| TLS and service lifecycle | Remote TLS listener, rc script, config file | ✅ |
+| Plugin publish and CA listing | Release assets, CA submission and store review | 🚧 |
+| Live NAS acceptance | Real 7.4.1 host install, key reads/writes and reboot checks | 🚧 |
+| 7.4.1 VM acceptance | QEMU/USB trial install, upgrade, uninstall | 🚧 |
+| GraphQL write paths | Mutations and wider official-API coverage | 🗓 |
+| Settings UI | Local WebUI page for policy and token administration | 🗓 |
+| External handoff | Pending/denied/confirmed external delivery flow | 🗓 |
+| Crash reconciliation and retention | Automatic stale-state reconciliation and cleanup | 🗓 |
+| Docker exec | Non-interactive command execution inside containers | ⬜ |
+| MCP adapter | Optional MCP surface over the same catalog | ⬜ |
+| Declarative IaC | Terraform/Ansible-style desired-state management | ⬜ |
 
 ## Requirements
 
