@@ -32,9 +32,9 @@
 | 插件打包 | `.txz`、`.plg`、CA 模板、SHA-256、安装/升级/卸载测试 | ✅ |
 | 插件发布资产 | 带版本号的安装包和校验清单已发布到 Releases | ✅ |
 | TLS 与服务生命周期 | 远程 TLS 监听、rc 脚本、配置文件 | ✅ |
-| CA 上架 | Community Applications 提交与商店审核 | 🚧 |
+| CA 上架 | Community Applications 提交与商店审核 | 🗓 |
 | 真机验收 | 真实 7.4.1 主机安装、关键读写、重启核对 | 🚧 |
-| 7.4.1 VM 验收 | QEMU/USB trial 安装、升级、卸载 | 🚧 |
+| 7.4.1 VM 验收 | QEMU/USB trial 安装、升级、卸载 | 🗓 |
 | GraphQL 写路径 | Mutation 与更广的官方 API 覆盖 | 🗓 |
 | 设置页 | 策略与 Token 管理的本地 WebUI | 🗓 |
 | 外部交接 | 待处理/拒绝/已确认的外部投递流程 | 🗓 |

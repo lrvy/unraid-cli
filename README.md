@@ -36,9 +36,9 @@ NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
 | Plugin packaging | `.txz`, `.plg`, CA template, SHA-256, install/upgrade/remove test | ✅ |
 | Plugin release assets | Versioned package and checksums published under Releases | ✅ |
 | TLS and service lifecycle | Remote TLS listener, rc script, config file | ✅ |
-| CA listing | Community Applications submission and store review | 🚧 |
+| CA listing | Community Applications submission and store review | 🗓 |
 | Live NAS acceptance | Real 7.4.1 host install, key reads/writes and reboot checks | 🚧 |
-| 7.4.1 VM acceptance | QEMU/USB trial install, upgrade, uninstall | 🚧 |
+| 7.4.1 VM acceptance | QEMU/USB trial install, upgrade, uninstall | 🗓 |
 | GraphQL write paths | Mutations and wider official-API coverage | 🗓 |
 | Settings UI | Local WebUI page for policy and token administration | 🗓 |
 | External handoff | Pending/denied/confirmed external delivery flow | 🗓 |
