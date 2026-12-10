@@ -1,0 +1,175 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/lrvy/unraid-cli/internal/adapters"
+	"github.com/lrvy/unraid-cli/internal/auth"
+	"github.com/lrvy/unraid-cli/internal/backends"
+	"github.com/lrvy/unraid-cli/internal/catalog"
+	"github.com/lrvy/unraid-cli/internal/disk"
+	"github.com/lrvy/unraid-cli/internal/policy"
+)
+
+type envelope struct {
+	Action string `json:"action"`
+	Input  M      `json:"input"`
+	Plan   string `json:"plan"`
+}
+
+// dispatch serializes preflight and dispatch across the single local agent.
+// Parse outside the lock; reload authorization inside it in case a token or
+// policy changed while the caller was waiting for an earlier write to finish.
+func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
+	var body envelope
+	if !decode(w, r, &body) {
+		return
+	}
+	s.dispatch.Lock()
+	defer s.dispatch.Unlock()
+	r, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("action")
+	planning := name == ""
+	if planning {
+		name = body.Action
+	} else if body.Action != "" {
+		invalid(w)
+		return
+	}
+	a, ok := catalog.Find(r.PathValue("wf"), name)
+	if !ok {
+		fail(w, 404, "not_found", "unknown action")
+		return
+	}
+	sub := auth.From(r.Context())
+	pol := policy.Policy{State: sub.State}
+	if !pol.Visible(sub.Token, a) {
+		denied(w)
+		return
+	}
+	targets, e := a.Targets(body.Input)
+	if e != nil || body.Input == nil {
+		invalid(w)
+		return
+	}
+	if !permitted(sub, a, targets) {
+		denied(w)
+		return
+	}
+	var argv []string
+	if a.Effect == "exec" {
+		for _, v := range body.Input["argv"].([]any) {
+			argv = append(argv, v.(string))
+		}
+		if !pol.Command(argv) {
+			denied(w)
+			return
+		}
+	}
+	b, _ := json.Marshal(body.Input)
+	op := operation{a: a, sub: sub, input: body.Input, hash: disk.Hash(b), targets: targets, argv: argv}
+	switch {
+	case planning:
+		s.createPlan(w, r.Context(), op)
+	case a.Effect == "read":
+		s.read(w, r, op)
+	default:
+		s.execute(w, r, body.Plan, op)
+	}
+}
+
+type operation struct {
+	a             catalog.Action
+	sub           auth.Subject
+	input         M
+	hash          string
+	targets, argv []string
+}
+
+func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
+	a, t := op.a, op.targets[0]
+	backend, _, err := s.selectBackend(a, s.registry.Snapshot(r.Context()))
+	if err != nil {
+		backendError(w, err)
+		return
+	}
+
+	switch a.ID {
+	case "docker.inspect.get":
+		c, e := s.Docker.Inspect(r.Context(), t)
+		if e != nil || c.ID != t {
+			fail(w, 502, "backend", "cannot inspect target")
+			return
+		}
+		actionReply(w, a, c)
+	case "system.info.get":
+		source, ok := backend.(interface {
+			Info(context.Context) (adapters.HostInfo, error)
+		})
+		if !ok {
+			internal(w)
+			return
+		}
+		info, e := source.Info(r.Context())
+		if e != nil {
+			if backend.Name() == "graphql" {
+				backendError(w, backends.ErrCapabilityUnavailable{Keys: []string{"graphql"}})
+				return
+			}
+			internal(w)
+			return
+		}
+		info.Version = s.Version
+		actionReply(w, a, info)
+	default:
+		v, e := s.domainRead(r.Context(), op)
+		if e != nil {
+			fail(w, 502, "backend", "cannot read target")
+			return
+		}
+		actionReply(w, a, v)
+	}
+}
+
+// Fail closed if an adapter or persisted receipt no longer matches its contract.
+func actionReply(w http.ResponseWriter, a catalog.Action, value any) {
+	b, e := json.Marshal(value)
+	var v any
+	if e != nil || json.Unmarshal(b, &v) != nil || !a.Output.Valid(v) {
+		internal(w)
+		return
+	}
+	reply(w, 200, json.RawMessage(b))
+}
+
+func (s *Server) createPlan(w http.ResponseWriter, ctx context.Context, op operation) {
+	if !op.a.Preflight {
+		invalid(w)
+		return
+	}
+	_, binding, err := s.selectBackend(op.a, s.registry.Refresh(ctx))
+	if err != nil {
+		backendError(w, err)
+		return
+	}
+	p := s.plans.New(op.sub.ID, op.a.ID, op.hash, op.targets, op.sub.State, s.Now().Add(s.TTL))
+	p.Binding = binding
+	for _, t := range op.targets {
+		v, e := s.version(ctx, op, t, nil)
+		if e != nil || v == "" {
+			fail(w, 502, "backend", "cannot inspect target")
+			return
+		}
+		p.Versions[t] = v
+	}
+	if s.plans.Save(p) != nil {
+		internal(w)
+		return
+	}
+	reply(w, 200, p)
+}

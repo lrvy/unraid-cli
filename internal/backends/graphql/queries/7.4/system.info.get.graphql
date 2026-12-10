@@ -1,0 +1,3 @@
+query AgentSystemInfo {
+  info { time os { hostname uptime } }
+}

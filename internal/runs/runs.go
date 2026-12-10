@@ -1,0 +1,59 @@
+// Package runs stores one authoritative record per (subject, request ID).
+package runs
+
+import (
+	"encoding/json"
+	"github.com/lrvy/unraid-cli/internal/disk"
+	"path/filepath"
+	"time"
+)
+
+type Result struct {
+	Target   string `json:"target"`
+	Status   string `json:"status"`
+	Evidence any    `json:"evidence,omitempty"`
+}
+type Run struct {
+	ID        string    `json:"id"`
+	RequestID string    `json:"request_id"`
+	Owner     string    `json:"owner"`
+	Action    string    `json:"action"`
+	InputHash string    `json:"input_hash"`
+	Targets   []string  `json:"targets"`
+	Status    string    `json:"status"`
+	Created   time.Time `json:"created"`
+	Results   []Result  `json:"results"`
+}
+type Store struct{ Dir string }
+
+func ID(subject, key string) string {
+	b, _ := json.Marshal([]string{subject, key})
+	return disk.Hash(b)
+}
+func (s Store) Save(r Run) error {
+	return disk.Save(filepath.Join(s.Dir, "runs", disk.Hash([]byte(r.ID))+".json"), r)
+}
+func (s Store) Get(id string) (r Run, e error) {
+	e = disk.Load(filepath.Join(s.Dir, "runs", disk.Hash([]byte(id))+".json"), &r)
+	return
+}
+func Final(results []Result) string {
+	n := 0
+	unknown := false
+	for _, r := range results {
+		if r.Status == "succeeded" {
+			n++
+		}
+		unknown = unknown || r.Status == "unknown"
+	}
+	switch {
+	case n == len(results):
+		return "succeeded"
+	case n > 0:
+		return "partial"
+	case unknown:
+		return "unknown"
+	default:
+		return "failed"
+	}
+}

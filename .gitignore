@@ -1,0 +1,4 @@
+/dist/
+/state/
+/openapi.json
+*.token

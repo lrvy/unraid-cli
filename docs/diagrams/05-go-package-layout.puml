@@ -1,0 +1,33 @@
+@startuml
+title Go 包依赖（目标）：实线为使用，虚线为实现端口
+left to right direction
+[cmd/unraid-agent\n装配与本地命令] as agent
+[cmd/unraid-cli\n客户端入口] as clicmd
+[cli\n远端契约适配] as cli
+[server\nHTTP 适配] as http
+[application\n用例与端口] as app
+[catalog\n动作契约] as cat
+[auth / policy\n认证与授权] as pol
+[plans / runs\n绑定与结果归并] as run
+[artifacts\n受限引用] as art
+[capabilities\n探测快照与解析] as cap
+[backends/graphql\n版本化文档] as gql
+[adapters\n本机实现与替身] as local
+[config / disk\n状态与持久化] as store
+clicmd --> cli
+cli --> cat : 读取线上动作模型
+agent --> http
+agent --> local
+agent --> gql
+http --> app
+app --> pol
+app --> cat
+app --> run
+app --> art
+app --> cap
+gql ..> app : 实现后端端口
+local ..> app : 实现后端端口
+run --> store : 文件仓储
+art --> store
+pol --> store : 读取授权状态
+@enduml

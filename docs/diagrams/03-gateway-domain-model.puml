@@ -1,0 +1,41 @@
+@startuml
+title 聚合边界：跨聚合仅引用标识或版本
+hide empty members
+class "插件安装 PluginInstallation" as Installation <<聚合根>>
+class "令牌 Token" as Token <<聚合根>> {
+  主体标识 / 摘要 / 撤销时间
+}
+class "策略集 PolicySet" as Policy <<聚合根>> {
+  全局上限 / 域模式 / 版本
+}
+class "动作定义 ActionDefinition" as Action <<聚合根>> {
+  稳定标识 / 效果 / 完成条件
+}
+class "能力快照 CapabilitySnapshot" as Cap <<聚合根>> {
+  后端 / 版本 / 探测事实
+}
+class "计划 Plan" as Plan <<聚合根>> {
+  输入摘要 / 目标版本 / 期限
+}
+class "运行 Run" as Run <<聚合根>> {
+  主体 + 请求标识 / 状态
+}
+class "逐目标结果" as Result <<实体>>
+class "完成证据 Evidence" as Evidence <<值对象>>
+class "制品 Artifact" as Artifact <<聚合根>> {
+  归属 / 目标 / 期限
+}
+class "回执 Receipt" as Receipt <<投影>>
+Installation ..> Policy : 本地管理入口
+Plan --> Token : 绑定主体
+Plan --> Policy : 绑定版本
+Plan --> Cap : 固定后端（目标）
+Plan --> Action : 绑定动作
+Run --> "0..1" Plan : 需要预检时校验
+Run --> Token : 按主体隔离
+Run *-- "0..*" Result : 按稳定目标记录
+Result *-- "0..1" Evidence
+Receipt ..> Run : 同一事实源
+Artifact --> Token : 归属
+Artifact --> Action : 限定用途
+@enduml
