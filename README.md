@@ -334,3 +334,17 @@ pull-request checklist. Security reports follow [`SECURITY.md`](SECURITY.md).
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+## Version compatibility
+
+| `unraid-cli` | Unraid OS | WebGUI (`unraid/webgui`) | Unraid API | Agent OpenAPI | Status |
+| --- | --- | --- | --- | --- | --- |
+| `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12 (`4.37.12+023a3ca0`) | 3.0.3, 90 paths, 40 actions | Development baseline; unreleased |
+
+The `v0.1.0` baseline was probed on a 7.4.1 host with
+`dynamix.unraid.net` 4.37.12, kernel 6.18.64-Unraid and PHP 8.4.28. Only the
+`AgentVersion` and `AgentSystemInfo` GraphQL reads were exercised; full action
+acceptance is pending. New rows are added only when a version is tagged.
+
+Sources: [Unraid 7.4.1 release notes](https://docs.unraid.net/unraid-os/release-notes/7.4.1/),
+[`unraid/webgui` 7.4.1](https://github.com/unraid/webgui/releases/tag/7.4.1).

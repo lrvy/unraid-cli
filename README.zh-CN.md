@@ -323,3 +323,16 @@ Go 核心只依赖标准库。测试使用合成的 Docker 和文件系统后端
 ## 许可
 
 MIT，见 [`LICENSE`](LICENSE)。
+
+## 版本兼容矩阵
+
+| `unraid-cli` | Unraid OS | WebGUI（`unraid/webgui`） | Unraid API | Agent OpenAPI | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12（`4.37.12+023a3ca0`） | 3.0.3，90 paths，40 actions | 开发基线；未发布 |
+
+`v0.1.0` 基线在 7.4.1 主机上探测：`dynamix.unraid.net` 4.37.12、内核
+6.18.64-Unraid、PHP 8.4.28。仅实测了 `AgentVersion` 与 `AgentSystemInfo`
+两个 GraphQL 读操作；完整动作验收尚未完成。只有打 tag 的版本才会新增行。
+
+来源：[Unraid 7.4.1 发布说明](https://docs.unraid.net/unraid-os/release-notes/7.4.1/)、
+[`unraid/webgui` 7.4.1](https://github.com/unraid/webgui/releases/tag/7.4.1)。
