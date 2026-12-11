@@ -5,19 +5,16 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Token-scoped remote management for **Unraid 7.4.1+**, with verifiable write receipts.
+Token-scoped remote management for **Unraid 7.4.1+**.
 
-`unraid-cli` combines a NAS-side service with a Go CLI. It exposes a narrow,
-permission-filtered API for Unraid management, so automation can preview a
-change, execute it once, and look up the result after a disconnect. The target is
-the complete Unraid management surface, exposed as CLI/agent actions; the WebUI is
-a behavioral reference, not a runtime dependency. The current catalog contains 40
-executable actions across nine domains; the matrix below tracks 103 capabilities
-across the same domains.
+`unraid-cli` is a Go CLI plus a NAS-side service. Actions are permission-scoped,
+preflighted, dispatched once and recorded in durable receipts; no WebUI
+dependency. Current catalog: 40 actions across nine domains; 103 capabilities
+below.
 
 ## Features and status
 
-Status legend: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned. “Done” means implemented and covered by the current synthetic test suite; live NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
+Status: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned.
 
 | Area | ✅ | 🚧 | 🗓 | ⬜ |
 | --- | ---: | ---: | ---: | ---: |
@@ -192,9 +189,8 @@ Status legend: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned. 
 
 ## Architecture
 
-The agent is one HTTPS control plane in front of two backend classes. Remote
-clients never call Docker, libvirt or host tools directly; every request is
-authorized, planned, pinned to a backend version and recorded as a receipt.
+The agent is one HTTPS control plane. Clients do not call Docker, libvirt or host
+tools directly; requests are authorized, planned, backend-pinned and receipted.
 
 ### Agent topology
 
@@ -202,8 +198,8 @@ authorized, planned, pinned to a backend version and recorded as a receipt.
 
 ### SNI ingress topology
 
-Public TLS terminates at the SNI reverse proxy. The WAF is the only path to the
-Unraid services; the optional tunnel is a fallback for networks without IPv6.
+TLS terminates at the SNI proxy; the WAF fronts Unraid services. The optional
+tunnel supports IPv4-only networks.
 
 ![Unraid SNI ingress topology](docs/diagrams/07-unraid-sni-topology.svg)
 
@@ -267,9 +263,8 @@ op call docker.lifecycle --action stop --input "$input" --apply 2>request.id
 op run lookup "$(cat request.id)"
 ```
 
-`--apply` prints the request ID to stderr and the JSON receipt to stdout. Retry
-with the same request ID; a retry returns the existing receipt instead of
-dispatching again.
+`--apply` writes the request ID to stderr and the receipt to stdout. Reusing the
+ID returns the existing receipt.
 
 ## Configuration
 
@@ -316,8 +311,7 @@ packaging/             .plg, service script and CA metadata
 scripts/               packaging and offline install tests
 ```
 
-The Go core is standard-library only. Tests use synthetic Docker and filesystem
-backends and do not write to the host.
+Tests use synthetic backends and do not write to the host.
 
 ## Contributing
 
@@ -334,9 +328,9 @@ MIT. See [`LICENSE`](LICENSE).
 | --- | --- | --- | --- | --- |
 | `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12 (`4.37.12+023a3ca0`) | 3.0.3, 90 paths, 40 actions |
 
-The `v0.1.0` baseline was probed on a 7.4.1 host with
-`dynamix.unraid.net` 4.37.12, kernel 6.18.64-Unraid and PHP 8.4.28. Only the
-`AgentVersion` and `AgentSystemInfo` GraphQL reads were exercised.
+The `v0.1.0` probe: Unraid 7.4.1, WebGUI 7.4.1, `dynamix.unraid.net` 4.37.12
+(`4.37.12+023a3ca0`), kernel 6.18.64-Unraid, PHP 8.4.28. GraphQL checks:
+`AgentVersion`, `AgentSystemInfo`.
 
 Sources: [Unraid 7.4.1 release notes](https://docs.unraid.net/unraid-os/release-notes/7.4.1/),
 [`unraid/webgui` 7.4.1](https://github.com/unraid/webgui/releases/tag/7.4.1).

@@ -5,16 +5,14 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-面向 **Unraid 7.4.1+** 的受限 Token 远程管理工具，写入操作带可核对的回执。
+面向 **Unraid 7.4.1+** 的受限 Token 远程管理工具。
 
-`unraid-cli` 由 NAS 本机服务和 Go CLI 组成。它提供按权限过滤的管理接口，让自动化程序
-预检变更、只执行一次，并在连接断开后查清结果。目标是覆盖完整的 Unraid 管理面，
-全部以 CLI/Agent 动作提供；WebUI 只作为行为参考，不是运行依赖。当前目录包含九个业务域的
-40 个可执行动作；下面的矩阵跟踪同一范围内的 103 项能力。
+`unraid-cli` 是 Go CLI 和 NAS 本机服务。动作按权限过滤，经过预检、单次派发并记录持久回执；
+不依赖 WebUI。当前目录包含九个业务域的 40 个动作，下面跟踪 103 项能力。
 
 ## 功能与状态
 
-状态说明：✅ 已完成 · 🚧 进行中 · 🗓 计划中 · ⬜ 未规划。“已完成”指已实现并有当前合成测试覆盖；真机证据单独记录在 [`docs/COVERAGE.md`](docs/COVERAGE.md)。
+状态：✅ 已完成 · 🚧 进行中 · 🗓 计划中 · ⬜ 未规划。
 
 | 分类 | ✅ | 🚧 | 🗓 | ⬜ |
 | --- | ---: | ---: | ---: | ---: |
@@ -189,8 +187,8 @@
 
 ## 架构
 
-Agent 是一个 HTTPS 控制面，前面连接两类后端。远程客户端不直接调用 Docker、
-libvirt 或宿主机工具；每个请求都会经过授权、预检、后端版本绑定，并留下回执。
+Agent 是一个 HTTPS 控制面。客户端不直接调用 Docker、libvirt 或宿主机工具；
+请求会经过授权、预检、后端绑定，并留下回执。
 
 ### Agent 拓扑
 
@@ -198,8 +196,7 @@ libvirt 或宿主机工具；每个请求都会经过授权、预检、后端版
 
 ### SNI 入口拓扑
 
-公网 TLS 在 SNI 反向代理终止；WAF 是访问 Unraid 服务的唯一路径。可选隧道用于
-没有 IPv6 的网络兜底。
+TLS 在 SNI 反向代理终止；WAF 位于 Unraid 服务前。可选隧道用于仅 IPv4 的网络。
 
 ![Unraid SNI 入口拓扑](docs/diagrams/07-unraid-sni-topology.svg)
 
@@ -263,7 +260,7 @@ op call docker.lifecycle --action stop --input "$input" --apply 2>request.id
 op run lookup "$(cat request.id)"
 ```
 
-`--apply` 会把请求 ID 写到标准错误，把 JSON 回执写到标准输出。重试时复用同一个请求 ID，会返回已有回执，而不是再次派发。
+`--apply` 把请求 ID 写到标准错误，把回执写到标准输出。复用 ID 会返回已有回执。
 
 ## 配置
 
@@ -309,7 +306,7 @@ packaging/             .plg、服务脚本与 CA 元数据
 scripts/               打包与离线安装测试
 ```
 
-Go 核心只依赖标准库。测试使用合成的 Docker 和文件系统后端，不写入宿主机。
+测试使用合成后端，不写入宿主机。
 
 ## 贡献
 
@@ -325,9 +322,9 @@ MIT，见 [`LICENSE`](LICENSE)。
 | --- | --- | --- | --- | --- |
 | `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12（`4.37.12+023a3ca0`） | 3.0.3，90 paths，40 actions |
 
-`v0.1.0` 基线在 7.4.1 主机上探测：`dynamix.unraid.net` 4.37.12、内核
-6.18.64-Unraid、PHP 8.4.28。仅实测了 `AgentVersion` 与 `AgentSystemInfo`
-两个 GraphQL 读操作。
+`v0.1.0` 探测：Unraid 7.4.1、WebGUI 7.4.1、`dynamix.unraid.net` 4.37.12
+（`4.37.12+023a3ca0`）、内核 6.18.64-Unraid、PHP 8.4.28。GraphQL 校验：
+`AgentVersion`、`AgentSystemInfo`。
 
 来源：[Unraid 7.4.1 发布说明](https://docs.unraid.net/unraid-os/release-notes/7.4.1/)、
 [`unraid/webgui` 7.4.1](https://github.com/unraid/webgui/releases/tag/7.4.1)。
