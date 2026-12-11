@@ -6,6 +6,8 @@ import (
 	"errors"
 	"github.com/lrvy/unraid-cli/internal/disk"
 	"io"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,15 +29,17 @@ type Token struct {
 	Targets []string   `json:"targets"`
 }
 type State struct {
-	Version       int               `json:"version"`
-	PolicyVersion uint64            `json:"policy_version"`
-	Mode          string            `json:"mode"`
-	Domains       map[string]string `json:"domains"`
-	Tokens        []Token           `json:"tokens"`
-	Listen        string            `json:"listen"`
-	Cert          string            `json:"tls_cert"`
-	Key           string            `json:"tls_key"`
-	Allowlist     [][]string        `json:"exec_allowlist"`
+	Version                int                   `json:"version"`
+	PolicyVersion          uint64                `json:"policy_version"`
+	Mode                   string                `json:"mode"`
+	Domains                map[string]string     `json:"domains"`
+	Tokens                 []Token               `json:"tokens"`
+	Listen                 string                `json:"listen"`
+	Cert                   string                `json:"tls_cert"`
+	Key                    string                `json:"tls_key"`
+	Allowlist              [][]string            `json:"exec_allowlist"`
+	ContainerAllowlist     map[string][][]string `json:"container_exec_allowlist,omitempty"`
+	NotificationReceiptURL string                `json:"notification_receipt_url,omitempty"`
 }
 
 func Default() State {
@@ -60,7 +64,30 @@ func (s State) validate() error {
 		ids[t.ID] = true
 		hashes[string(b)] = true
 	}
-	for _, a := range s.Allowlist {
+	if endpoint := s.NotificationReceiptURL; endpoint != "" {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return errors.New("invalid notification receipt endpoint")
+		}
+		ip, _ := netip.ParseAddr(u.Hostname())
+		if u.Scheme != "https" && !(u.Scheme == "http" && ip.IsLoopback()) {
+			return errors.New("notification receipt endpoint requires HTTPS or loopback HTTP")
+		}
+	}
+	for id, rules := range s.ContainerAllowlist {
+		b, err := hex.DecodeString(id)
+		if err != nil || len(b) != 32 || hex.EncodeToString(b) != id {
+			return errors.New("container exec policy requires a full container ID")
+		}
+		if err := validateCommands(rules); err != nil {
+			return err
+		}
+	}
+	return validateCommands(s.Allowlist)
+}
+
+func validateCommands(rules [][]string) error {
+	for _, a := range rules {
 		if len(a) == 0 || !filepath.IsAbs(a[0]) {
 			return errors.New("exec rule requires an absolute executable")
 		}
@@ -93,10 +120,10 @@ func Load(dir string) (State, error) {
 }
 func Init(dir string) error {
 	_, e := Load(dir)
-	if errors.Is(e, os.ErrNotExist) {
-		return Save(dir, Default())
+	if !errors.Is(e, os.ErrNotExist) {
+		return e
 	}
-	return e
+	return WithLockedState(dir, func(State) error { return nil })
 }
 
 // Fingerprint also detects local edits that omitted a policy counter bump.

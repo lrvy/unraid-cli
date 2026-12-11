@@ -3,29 +3,54 @@ package adapters
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"github.com/lrvy/unraid-cli/internal/disk"
 	"maps"
-	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 )
 
 type NativeStorage struct {
-	tool     nativeTool
-	disksINI string
+	fsCheckOpen              func(int) (shareJobProcess, error)
+	flash                    flashSource
+	diskAdminRoot            string // Fixture root for disk configuration, SMART and scheduler settings.
+	poolLaunch               func(string, string, ...string) error
+	moverConfig, moverBinary string
+	moverBoot                func() (string, error)
+	tool                     nativeTool
+	disksINI                 string
+	arrayINI                 string
+	moverPID                 string
+	procRoot                 string
+	historyLog               string
 }
 
-const mdcmd = "/usr/local/sbin/mdcmd"
+const (
+	mdcmd = "/usr/local/sbin/mdcmd"
+	emcmd = "/usr/local/sbin/emcmd"
+)
 
-func (NativeStorage) Array(ctx context.Context) (Fields, error) {
-	v, e := file("/var/local/emhttp/var.ini")
-	return selected(parseINI(v)[""], "mdState", "mdNumDisks", "mdNumDisabled", "mdNumInvalid"), e
+func (n NativeStorage) arrayStatus() (map[string]string, error) {
+	path := n.arrayINI
+	if path == "" {
+		path = "/var/local/emhttp/var.ini"
+	}
+	data, err := file(path)
+	return parseINI(data)[""], err
+}
+
+func (n NativeStorage) Array(_ context.Context) (Fields, error) {
+	state, err := n.arrayStatus()
+	return selected(state, "mdState", "fsState", "mdNumDisks", "mdNumDisabled", "mdNumInvalid", "mdNumMissing", "startMode", "configValid", "shareMoverActive"), err
+}
+func (n NativeStorage) mdStatus(ctx context.Context) (map[string]string, error) {
+	s, e := n.tool.run(ctx, mdcmd, "status")
+	if e != nil {
+		return nil, e
+	}
+	return parseINI(s)[""], nil
 }
 func (n NativeStorage) Parity(ctx context.Context) (Fields, error) {
-	s, e := n.tool.run(ctx, mdcmd, "status")
-	return selected(parseINI(s)[""], "mdState", "mdResync", "mdResyncPos", "mdResyncAction"), e
+	status, e := n.mdStatus(ctx)
+	return selected(status, "mdState", "mdResync", "mdResyncPos", "mdResyncAction", "mdResyncSize", "mdResyncDt", "mdResyncDb", "mdResyncCorr", "sbSyncErrs"), e
 }
 func (n NativeStorage) diskRecords() (map[string]map[string]string, error) {
 	p := n.disksINI
@@ -59,8 +84,10 @@ func matchDevice(rows map[string]map[string]string, id string) (map[string]strin
 }
 func (n NativeStorage) Version(ctx context.Context, key string) (string, error) {
 	if key == "host" {
-		s, e := n.tool.run(ctx, mdcmd, "status")
-		v := parseINI(s)[""]
+		v, e := n.mdStatus(ctx)
+		if e != nil {
+			return "", e
+		}
 		var config []string
 		for k, x := range v {
 			if strings.HasPrefix(k, "diskId.") || k == "mdState" || k == "mdResyncAction" {
@@ -71,7 +98,7 @@ func (n NativeStorage) Version(ctx context.Context, key string) (string, error) 
 		if len(config) == 0 {
 			return "", errTarget
 		}
-		return hash(strings.Join(config, "\n")), e
+		return hash(strings.Join(config, "\n")), nil
 	}
 	id, ok := strings.CutPrefix(key, "disk:")
 	if !ok {
@@ -80,74 +107,54 @@ func (n NativeStorage) Version(ctx context.Context, key string) (string, error) 
 	row, e := n.device(id)
 	return hash(id + "/" + row["device"] + "/" + row["status"]), e
 }
+
+// Internal-boot installations publish two logical boot slots for one physical
+// disk. Identify the shared physical address without conflating the logical slots.
+func sameInternalBoot(boot, flash map[string]string) bool {
+	return (boot["bootPool"] == "dedicated" || boot["bootPool"] == "shared") &&
+		boot["type"] == "Cache" && flash["type"] == "Boot" &&
+		boot["id"] != "" && boot["id"] == flash["id"] &&
+		boot["device"] != "" && boot["device"] == flash["device"]
+}
+
 func (n NativeStorage) Disks(ctx context.Context, id string) (List[Disk], error) {
-	rows, e := n.diskRecords()
-	out := List[Disk]{[]Disk{}}
-	if e != nil {
-		return out, e
+	out := List[Disk]{Items: []Disk{}}
+	rows, err := n.smartRecords()
+	if err != nil {
+		return out, err
+	}
+	if sameInternalBoot(rows["boot"], rows["flash"]) {
+		delete(rows, "boot")
 	}
 	for _, name := range slices.Sorted(maps.Keys(rows)) {
 		row := rows[name]
-		k := row["id"]
-		if k == "" || row["device"] == "" || id != "" && id != k {
+		key := row["id"]
+		if key == "" || row["device"] == "" || id != "" && id != key {
 			continue
 		}
-		d, e := matchDevice(rows, k)
-		if e != nil {
-			return out, e
+		d, err := matchDevice(rows, key)
+		if err != nil {
+			return out, err
 		}
-		s, e := n.tool.run(ctx, "/usr/sbin/smartctl", "-j", "-a", "/dev/"+d["device"])
-		var exit *exec.ExitError
-		if e != nil && (!errors.As(e, &exit) || exit.ExitCode()&7 != 0) || !json.Valid([]byte(s)) {
+		route, err := n.smartArgs(d)
+		if err != nil {
+			return out, err
+		}
+		report, err := n.tool.run(ctx, nativeSmartctl, append([]string{"-j", "-n", "standby,0", "-a"}, route...)...)
+		var doc smartDocument
+		if !smartAllowedExit(err) || json.Unmarshal([]byte(report), &doc) != nil {
 			return out, errTarget
 		}
-		out.Items = append(out.Items, Disk{k, d["device"], json.RawMessage(s)})
+		// A custom controller/port may address a different physical disk.
+		// Without matching serial evidence only the device's default route is safe.
+		direct, err := smartDeviceArgs(d, nil)
+		if err != nil || (doc.Serial != "" || !slices.Equal(route, direct)) && !smartSerialMatches(d, doc.Serial) {
+			return out, errTarget
+		}
+		out.Items = append(out.Items, Disk{key, d["device"], json.RawMessage(report)})
 	}
 	if id != "" && len(out.Items) != 1 {
 		return out, errTarget
 	}
 	return out, nil
-}
-
-var taskID = regexp.MustCompile(`^[[:alnum:]][[:alnum:]_.:-]{0,127}$`)
-
-func (n NativeStorage) Maintenance(ctx context.Context, id string, start bool) (Reference, error) {
-	if e := authorize(ctx, verb("storage.pool.maintenance", start), "disk:"+id); e != nil {
-		return Reference{}, e
-	}
-	row, e := n.device(id)
-	if e != nil {
-		return Reference{}, e
-	}
-	op := "stop"
-	if start {
-		op = "start"
-	}
-	s, e := n.tool.run(ctx, mdcmd, "pool", "maintenance", op, row["device"])
-	if e != nil || !taskID.MatchString(s) {
-		return Reference{}, errTarget
-	}
-	return Reference{Ref: s}, nil
-}
-func (n NativeStorage) ChangeParity(ctx context.Context, start bool) (Reference, error) {
-	if e := authorize(ctx, verb("storage.parity", start), "host"); e != nil {
-		return Reference{}, e
-	}
-	if _, e := n.Version(ctx, "host"); e != nil {
-		return Reference{}, e
-	}
-	args := []string{"nocheck"}
-	if start {
-		args = []string{"check", "NOCORRECT"}
-	}
-	if _, e := n.tool.run(ctx, mdcmd, args...); e != nil {
-		return Reference{}, e
-	}
-	state, e := n.Parity(ctx)
-	active, ok := state.Values["mdResync"]
-	if e != nil || !ok || (active != "0") != start {
-		return Reference{}, errTarget
-	}
-	b, _ := json.Marshal(state)
-	return Reference{Ref: disk.Hash(b)}, nil
 }

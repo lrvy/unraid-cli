@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -22,7 +23,16 @@ var component = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,127}$`)
 
 func safe(s string) bool { return component.MatchString(s) }
 func command(ctx context.Context, path string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	output, err := commandOutput(ctx, path, args...)
+	return strings.TrimSpace(output), err
+}
+
+func commandOutput(ctx context.Context, path string, args ...string) (string, error) {
+	return timedCommandOutput(ctx, 30*time.Second, path, args...)
+}
+
+func timedCommandOutput(ctx context.Context, timeout time.Duration, path string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", "HOME=/root"}
@@ -33,7 +43,7 @@ func command(ctx context.Context, path string, args ...string) (string, error) {
 	if out.truncated {
 		return "", errors.New("native output exceeds limit")
 	}
-	return strings.TrimSpace(out.buf.String()), e
+	return out.buf.String(), e
 }
 func file(path string) (string, error) {
 	b, e := os.ReadFile(path)
@@ -99,7 +109,15 @@ func selected(m map[string]string, keys ...string) Fields {
 // restricted because these native config files can also be sourced by scripts.
 func patch(data []byte, changes map[string]string) ([]byte, error) {
 	valid := regexp.MustCompile(`^[A-Za-z0-9_ .,/-]*$`)
-	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	original := string(data)
+	lines := strings.SplitAfter(original, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	newline := "\n"
+	if first := strings.IndexByte(original, '\n'); first > 0 && original[first-1] == '\r' {
+		newline = "\r\n"
+	}
 	for _, k := range slices.Sorted(maps.Keys(changes)) {
 		v := changes[k]
 		if !valid.MatchString(v) {
@@ -116,13 +134,22 @@ func patch(data []byte, changes map[string]string) ([]byte, error) {
 			}
 		}
 		line := fmt.Sprintf(`%s="%s"`, k, v)
-		if idx < 0 {
-			lines = append(lines, line)
-		} else {
-			lines[idx] = line
+		if idx >= 0 {
+			// Preserve the assigned line's terminator, including a missing
+			// final newline. Release boot configuration commonly uses CRLF.
+			old := lines[idx]
+			lines[idx] = line + old[len(strings.TrimRight(old, "\r\n")):]
+			continue
 		}
+		if len(lines) > 0 && !strings.HasSuffix(lines[len(lines)-1], "\n") {
+			lines[len(lines)-1] += newline
+		}
+		if original == "" || strings.HasSuffix(original, "\n") {
+			line += newline
+		}
+		lines = append(lines, line)
 	}
-	return []byte(strings.Join(lines, "\n") + "\n"), nil
+	return []byte(strings.Join(lines, "")), nil
 }
 func regular(path string) ([]byte, error) {
 	real, e := filepath.EvalSymlinks(path)
@@ -144,7 +171,12 @@ func saveConfig(path string, changes map[string]string) (Reference, error) {
 	if e != nil {
 		return Reference{}, e
 	}
-	if e = disk.Write(path, out); e != nil {
+	info, e := os.Lstat(path)
+	if e != nil || !info.Mode().IsRegular() {
+		return Reference{}, errTarget
+	}
+	owner := info.Sys().(*syscall.Stat_t)
+	if e = disk.WriteOwned(path, out, info.Mode(), int(owner.Uid), int(owner.Gid)); e != nil {
 		return Reference{}, e
 	}
 	actual, e := regular(path)
@@ -181,7 +213,7 @@ func NewNative(plugins map[string]ApprovedPlugin) Adapters {
 		Storage:  NativeStorage{},
 		Shares:   NativeShares{},
 		VMs:      NativeVMs{},
-		Network:  NativeNetwork{},
+		Network:  NativeNetwork{approved: plugins},
 		Identity: &NativeIdentity{},
 		Software: NativeSoftware{Approved: plugins},
 		Hardware: NativeHardware{},

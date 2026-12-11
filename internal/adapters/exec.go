@@ -12,11 +12,12 @@ import (
 )
 
 type ExecResult struct {
-	ExitCode  *int   `json:"exit_code,omitempty"`
-	Stdout    string `json:"stdout"`
-	Stderr    string `json:"stderr"`
-	Truncated bool   `json:"truncated"`
-	Timeout   bool   `json:"timeout"`
+	ExitCode      *int   `json:"exit_code,omitempty"`
+	Stdout        string `json:"stdout"`
+	Stderr        string `json:"stderr"`
+	Truncated     bool   `json:"truncated"`
+	Timeout       bool   `json:"timeout"`
+	TimeoutReason string `json:"timeout_reason,omitempty"`
 }
 type Execer interface {
 	Run(context.Context, []string, time.Duration, [][]string) (ExecResult, error)
@@ -69,6 +70,9 @@ func (h HostExecer) Run(parent context.Context, argv []string, timeout time.Dura
 	cmd.Stderr = errout
 	e := cmd.Run()
 	r := ExecResult{Stdout: out.buf.String(), Stderr: errout.buf.String(), Truncated: out.truncated || errout.truncated, Timeout: errors.Is(ctx.Err(), context.DeadlineExceeded)}
+	if r.Timeout {
+		r.TimeoutReason = "host command exceeded its execution deadline"
+	}
 	if cmd.ProcessState != nil && cmd.ProcessState.Exited() {
 		code := cmd.ProcessState.ExitCode()
 		r.ExitCode = &code

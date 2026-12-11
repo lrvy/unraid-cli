@@ -38,6 +38,7 @@ type Server struct {
 	artifacts artifacts.Store
 	mux       *http.ServeMux
 	dispatch  sync.Mutex
+	issued    issuedKeyStore
 	vault     vault
 }
 
@@ -53,6 +54,10 @@ func NewWithBackends(dir, version string, a adapters.Adapters, registry *capabil
 	}
 	registry.Snapshot(context.Background())
 	s := &Server{registry: registry, resolver: resolver, Dir: dir, Version: version, Adapters: a, Now: time.Now, TTL: 300 * time.Second, plans: plans.Store{Dir: dir}, runs: runs.Store{Dir: dir}, artifacts: artifacts.Store{Dir: dir}, mux: http.NewServeMux()}
+	s.artifacts.RestoreFlash(s.Now)
+	if err := s.recoverOSCancellations(context.Background()); err != nil {
+		return nil, err
+	}
 	s.routes()
 	return s, nil
 }
@@ -67,6 +72,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET "+base+"/runs/by-request/{request}", s.lookup)
 	s.mux.HandleFunc("POST "+base+"/artifacts", s.upload)
 	s.mux.HandleFunc("GET "+base+"/artifacts/{id}", s.download)
+	s.mux.HandleFunc("POST "+base+"/issued-keys/{ref}/claim", s.claimIssuedKey)
 	s.mux.HandleFunc("POST "+base+"/credentials", s.credentials)
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +128,21 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 func permitted(sub auth.Subject, a catalog.Action, targets []string) bool {
+	// A custom identity provider can grant logins and trigger issuer discovery.
+	// Its exact local provider and issuer grants are required even on a general token.
+	if catalog.SSOProviderWrite(a.ID) && sub.Token.Targets == nil {
+		return false
+	}
+	if len(targets) == 0 {
+		return false
+	}
 	p := policy.Policy{State: sub.State}
+	if a.ID == "hardware.cpu.pinning.update" && len(targets) == 2 {
+		update, ok := catalog.Find("docker.container", "update")
+		if !ok || !p.Allowed(sub.Token, update, targets[0]) {
+			return false
+		}
+	}
 	for _, t := range targets {
 		if !p.Allowed(sub.Token, a, t) {
 			return false
@@ -142,7 +162,32 @@ func (s *Server) discovery(w http.ResponseWriter, r *http.Request) {
 		if !p.Visible(sub.Token, a) {
 			continue
 		}
+		if a.ID == "system.exec.host" && len(sub.State.Allowlist) == 0 || a.ID == "docker.container.exec" && !p.HasContainerCommand(sub.Token, a) {
+			continue
+		}
+		if catalog.ShareQueueDispatchAction(a.ID) && sub.Token.Targets != nil && !slices.Contains(sub.Token.Targets, "host") {
+			continue
+		}
 		if sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, func(t string) bool { return validScope(a, t) }) {
+			continue
+		}
+		if a.ID == "docker.container.update_image" && sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, (catalog.Action{Target: "container"}).ValidScope) {
+			continue
+		}
+		if catalog.ExternalVMSnapshot(a.ID) && !catalog.HasExternalSnapshotScopes(sub.Token.Targets) {
+			continue
+		}
+		if a.ID == "hardware.cpu.pinning.update" {
+			var visible bool
+			a, visible = pinDiscovery(a, sub, snap)
+			if !visible {
+				continue
+			}
+		}
+		if !catalog.HasIdentityGrantTargets(a, sub.Token.Targets) {
+			continue
+		}
+		if (catalog.StoragePoolAction(a.ID) && a.Target == "disk" || a.ID == "storage.disk.settings.update") && sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, func(key string) bool { return strings.HasPrefix(key, "disk:") && a.ValidScope(key) }) {
 			continue
 		}
 		if a.ID == "identity.share_access.update" && sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, func(t string) bool { return (catalog.Action{Target: "share"}).ValidScope(t) }) {
@@ -202,9 +247,42 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, ok := actionID(rec.Action)
-	if !ok || rec.Owner != sub.ID || !permitted(sub, a, rec.Targets) {
+	if !ok || rec.Owner != sub.ID || !permittedRun(sub, a, rec) {
 		denied(w)
 		return
 	}
-	reply(w, 200, rec)
+	if !missingResults(rec) && (runObservers[rec.Action] == nil || !observeRun(rec)) {
+		reply(w, 200, rec)
+		return
+	}
+	// A caller that lost its dispatch connection can inspect the current
+	// receipt while the native write still holds the gateway mutex.
+	lease, err := s.runs.TryLease(rec.ID)
+	if err != nil {
+		internal(w)
+		return
+	}
+	if lease == nil {
+		actionReply(w, a, rec)
+		return
+	}
+	lease.Close()
+	// Refresh and persist under the same lock used for an idempotent replay.
+	s.dispatch.Lock()
+	defer s.dispatch.Unlock()
+	r, ok = s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	sub = auth.From(r.Context())
+	rec, e = s.runs.Get(id)
+	if e != nil {
+		lookupError(w, e)
+		return
+	}
+	if rec.Owner != sub.ID || rec.Action != a.ID || !permittedRun(sub, a, rec) {
+		denied(w)
+		return
+	}
+	s.replyExisting(w, r.Context(), a, rec)
 }

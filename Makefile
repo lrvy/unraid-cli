@@ -6,8 +6,8 @@ export GOPROXY := off
 .PHONY: build test openapi version package package-test
 build:
 	mkdir -p dist
-	go build -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-agent ./cmd/unraid-agent
-	go build -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-cli ./cmd/unraid-cli
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=true -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-agent ./cmd/unraid-agent
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=true -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-cli ./cmd/unraid-cli
 
 package:
 	./scripts/package.sh

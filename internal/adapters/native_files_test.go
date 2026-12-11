@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -11,11 +12,15 @@ import (
 // the agent's production config paths.
 func fixtureFile(t *testing.T, p, data string) {
 	t.Helper()
+	if e := os.MkdirAll(filepath.Dir(p), 0700); e != nil {
+		t.Fatal(e)
+	}
 	if e := os.WriteFile(p, []byte(data), 0600); e != nil {
 		t.Fatal(e)
 	}
 }
 func TestAccessGeneration(t *testing.T) {
+	requireNativeFilesystem(t)
 	// The project TMPDIR can be on FUSE without directory exchange support.
 	parent, e := os.MkdirTemp("/tmp", "shares-generation-")
 	if e != nil {
@@ -85,6 +90,7 @@ func TestShareRoot(t *testing.T) {
 	}
 }
 func TestLocalPluginApproval(t *testing.T) {
+	requireNativeFilesystem(t)
 	dir := t.TempDir()
 	p := filepath.Join(dir, "test.plg")
 	data := `<PLUGIN name="test" version="1"></PLUGIN>`
@@ -120,6 +126,10 @@ func TestSyntheticINI(t *testing.T) {
 	if m["disk1"]["id"] != "disk-a" || m["disk2"]["device"] != "" {
 		t.Fatal("mixed disk sections")
 	}
+}
+
+func TestSaveConfig(t *testing.T) {
+	requireNativeFilesystem(t)
 	p := filepath.Join(t.TempDir(), "media.cfg")
 	fixtureFile(t, p, "# fixture\nshareComment=\"old\"\nshareReadList=\"reader\"\n")
 	r, e := saveConfig(p, map[string]string{"shareComment": "new"})
@@ -129,5 +139,12 @@ func TestSyntheticINI(t *testing.T) {
 	b, e := os.ReadFile(p)
 	if e != nil || string(b) != "# fixture\nshareComment=\"new\"\nshareReadList=\"reader\"\n" {
 		t.Fatal("did not preserve unrelated fields")
+	}
+}
+
+func requireNativeFilesystem(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("requires the Linux amd64 native filesystem adapter")
 	}
 }

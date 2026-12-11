@@ -9,45 +9,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
-type NativeIdentity struct{}
-
-func (*NativeIdentity) Users(ctx context.Context, id string) (List[string], error) {
-	s, e := file("/etc/passwd")
-	out := List[string]{[]string{}}
-	if e != nil {
-		return out, e
-	}
-	for _, line := range strings.Split(s, "\n") {
-		name, _, ok := strings.Cut(line, ":")
-		if ok && safe(name) && (id == "" || id == name) {
-			out.Items = append(out.Items, name)
-		}
-	}
-	if id != "" && len(out.Items) != 1 {
-		return out, errTarget
-	}
-	return out, nil
-}
 func (n *NativeIdentity) Version(ctx context.Context, key string) (string, error) {
 	if strings.HasPrefix(key, "share:") {
 		return (NativeShares{}).Version(ctx, key)
 	}
-	user, ok := strings.CutPrefix(key, "user:")
-	if !ok || !safe(user) {
-		return "", errTarget
-	}
-	s, e := file("/etc/passwd")
-	if e != nil {
-		return "", e
-	}
-	for _, line := range strings.Split(s, "\n") {
-		if strings.HasPrefix(line, user+":") {
-			return hash(line), nil
-		}
-	}
-	return "", errTarget
+	return n.UserVersion(ctx, userUpdate, key)
 }
 func (n *NativeIdentity) Credential(ctx context.Context, user, secret string, seal SealCredential) (Reference, error) {
 	if e := authorize(ctx, "identity.credential.set", "user:"+user); e != nil {
@@ -59,7 +28,7 @@ func (n *NativeIdentity) Credential(ctx context.Context, user, secret string, se
 	return seal(secret), nil
 }
 func accessConfig(data []byte, user, access string) ([]byte, error) {
-	if !safe(user) || !slices.Contains([]string{"none", "read", "write"}, access) {
+	if !accountName.MatchString(user) || !slices.Contains([]string{"none", "read", "write"}, access) {
 		return nil, errTarget
 	}
 	values := parseINI(string(data))[""]
@@ -90,7 +59,7 @@ func (n *NativeIdentity) ShareAccess(ctx context.Context, user string, shares []
 	if _, e := n.Version(ctx, "user:"+user); e != nil {
 		return Reference{}, e
 	}
-	return commitAccess(shareDir, user, shares, access)
+	return n.publishAccess(ctx, user, shares, access)
 }
 
 // Stage a complete sibling directory. Fail closed on unsupported filesystems,
@@ -114,6 +83,10 @@ func commitAccess(dir, user string, shares []string, access string) (ref Referen
 		}
 		updates[id+".cfg"] = true
 	}
+	sourceDir, e := os.Lstat(dir)
+	if e != nil || !sourceDir.IsDir() {
+		return Reference{}, errTarget
+	}
 	stage, e := os.MkdirTemp(filepath.Dir(dir), ".shares-")
 	if e != nil {
 		return Reference{}, e
@@ -124,24 +97,62 @@ func commitAccess(dir, user string, shares []string, access string) (ref Referen
 		return Reference{}, e
 	}
 	original := map[string][]byte{}
+	originalInfo := map[string]os.FileInfo{}
 	var versions []string
+	changed := map[string]string{}
 	for _, entry := range entries {
 		file := entry.Name()
 		b, e := regular(filepath.Join(dir, file))
 		if e != nil {
 			return Reference{}, e
 		}
+		info, e := entry.Info()
+		if e != nil || !info.Mode().IsRegular() {
+			return Reference{}, errTarget
+		}
 		original[file] = b
-		if updates[file] {
+		originalInfo[file] = info
+		source := filepath.Join(dir, file)
+		destination := filepath.Join(stage, file)
+		if !updates[file] {
+			// Preserve the original inode, timestamps and extended attributes
+			// whenever the boot filesystem supports hard links.
+			if e = os.Link(source, destination); e == nil {
+				continue
+			}
+			if !errors.Is(e, syscall.EPERM) && !errors.Is(e, syscall.EOPNOTSUPP) && !errors.Is(e, syscall.ENOSYS) {
+				return Reference{}, e
+			}
+			// FAT boot media cannot link files and have no per-file xattrs.
+			// Preserve the metadata FAT exposes; fail closed on other media
+			// where copying would silently discard ACLs or extended attributes.
+			const fatMagic = 0x4d44
+			var filesystem syscall.Statfs_t
+			if syscall.Statfs(source, &filesystem) != nil || filesystem.Type != fatMagic {
+				return Reference{}, e
+			}
+		}
+		changedFile := updates[file]
+		if changedFile {
 			b, e = accessConfig(b, user, access)
 			if e != nil {
 				return Reference{}, e
 			}
-			versions = append(versions, file+":"+disk.Hash(b))
+			changed[file] = disk.Hash(b)
+			versions = append(versions, file+":"+changed[file])
 			delete(updates, file)
 		}
-		if e = disk.Write(filepath.Join(stage, file), b); e != nil {
+		native, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return Reference{}, errTarget
+		}
+		if e = disk.WriteOwned(destination, b, info.Mode(), int(native.Uid), int(native.Gid)); e != nil {
 			return Reference{}, e
+		}
+		if !changedFile {
+			if e = os.Chtimes(destination, info.ModTime(), info.ModTime()); e != nil {
+				return Reference{}, e
+			}
 		}
 	}
 	if len(updates) > 0 {
@@ -154,9 +165,21 @@ func commitAccess(dir, user string, shares []string, access string) (ref Referen
 	for _, f := range entries {
 		b, e := regular(filepath.Join(dir, f.Name()))
 		old, ok := original[f.Name()]
-		if !ok || e != nil || !bytes.Equal(b, old) {
+		now, statErr := f.Info()
+		previous := originalInfo[f.Name()]
+		if !ok || e != nil || statErr != nil || !os.SameFile(previous, now) || previous.Mode() != now.Mode() || !previous.ModTime().Equal(now.ModTime()) || !bytes.Equal(b, old) {
 			return Reference{}, errTarget
 		}
+	}
+	meta, ok := sourceDir.Sys().(*syscall.Stat_t)
+	if !ok {
+		return Reference{}, errTarget
+	}
+	if e = os.Chown(stage, int(meta.Uid), int(meta.Gid)); e != nil {
+		return Reference{}, e
+	}
+	if e = os.Chmod(stage, sourceDir.Mode()); e != nil {
+		return Reference{}, e
 	}
 	if e = disk.Exchange(dir, stage); e != nil {
 		return Reference{}, e
@@ -170,5 +193,20 @@ func commitAccess(dir, user string, shares []string, access string) (ref Referen
 	if e = parent.Sync(); e != nil {
 		return Reference{}, e
 	}
+	for file, want := range changed {
+		b, e := regular(filepath.Join(dir, file))
+		if e != nil || disk.Hash(b) != want {
+			return Reference{}, errTarget
+		}
+	}
 	return Reference{Ref: hash(strings.Join(versions, "\n"))}, nil
+}
+
+// CheckIdentityGrant also protects official GraphQL mutations dispatched by
+// the same gateway as native writes.
+func CheckIdentityGrant(ctx context.Context, action string, keys []string) error {
+	if !strings.HasPrefix(action, "identity.") {
+		return errTarget
+	}
+	return authorize(ctx, action, keys...)
 }

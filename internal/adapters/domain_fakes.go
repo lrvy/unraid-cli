@@ -3,32 +3,62 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/disk"
 )
 
 // FakeState is shared across domains (notably shares and identity). Configure
 // fixtures before serving requests. Versions includes both existence and revision.
 type FakeState struct {
+	Nextboot                    map[string]NextbootPlugin
+	poolJobs                    map[string]fakePoolJob
+	identity                    identitySimulation
+	SystemTasks                 map[string]SystemTask
+	SystemBootSafe              bool
+	SystemBootID                string
+	SystemSettings              map[string]map[string]string
+	SystemLogs                  map[string]string
+	HiddenMessages              map[string]bool
+	ArchivedMessages            []string
+	RequestedPower              string
+	share                       shareSimulation
 	mu                          sync.Mutex
 	Versions                    map[string]string
 	Calls                       map[string]int
 	Fail                        map[string]bool
+	DiskStandby                 map[string]bool
+	TopologyMembers             map[string][]string
+	TopologyChanges             map[string]map[string]string
 	DisksByID                   map[string]Disk
 	Configs                     map[string]map[string]string
 	Directories                 map[string][]string
 	Access                      map[string]map[string]string
+	VMConfigs                   map[string]map[string]string
+	VMLogs                      map[string][]string
 	VMStates                    map[string]string
+	VMAutostart                 map[string]bool
+	VMResources                 map[string]map[string]int
+	VMUsage                     map[string]map[string]string
 	Snapshots                   map[string][]string
+	CurrentSnapshot             map[string]string
+	SnapshotStates              map[string]string
+	SnapshotVersions            map[string]string
 	Installed                   map[string]bool
+	localLanguages              map[string]bool
+	networkManagement           map[string]*fakeManagementStage
+	ManagementClientProof       string // Configured only by the simulated WebUI fixture.
 	NetworkConfig               map[string]string
 	Addresses, RouteTable       []json.RawMessage
 	ArrayState, ParityState     map[string]string
+	ParityRecords               []ParityRecord
 	SensorValues, USBValues, OS map[string]string
 	Tasks                       map[string]string
 	Names                       []string
@@ -79,26 +109,36 @@ type FakeSystem struct{ *FakeState }
 
 func NewFake() (Adapters, *FakeState) {
 	f := &FakeState{
-		Versions:      map[string]string{"host": "boot-1"},
-		Calls:         map[string]int{},
-		Fail:          map[string]bool{},
-		DisksByID:     map[string]Disk{},
-		Configs:       map[string]map[string]string{},
-		Directories:   map[string][]string{},
-		Access:        map[string]map[string]string{},
-		VMStates:      map[string]string{},
-		Snapshots:     map[string][]string{},
-		Installed:     map[string]bool{},
-		NetworkConfig: map[string]string{"hostname": "mock"},
-		ArrayState:    map[string]string{"mdState": "STARTED"},
-		ParityState:   map[string]string{"active": "false"},
-		SensorValues:  map[string]string{},
-		USBValues:     map[string]string{},
-		OS:            map[string]string{"installed": "mock"},
-		Tasks:         map[string]string{},
-		Clock:         time.Unix(1700000000, 0).UTC(),
-		UPSState:      UPS{Reason: "no UPS configured"},
-		Report:        Diagnostic{"diagnostics.json", []byte(`{"fixture":true}`)},
+		Versions:        map[string]string{"host": "boot-1"},
+		Calls:           map[string]int{},
+		Fail:            map[string]bool{},
+		DiskStandby:     map[string]bool{},
+		TopologyMembers: map[string][]string{}, TopologyChanges: map[string]map[string]string{},
+		DisksByID:   map[string]Disk{},
+		Configs:     map[string]map[string]string{},
+		Directories: map[string][]string{},
+		Access:      map[string]map[string]string{},
+		VMAutostart: map[string]bool{},
+		VMResources: map[string]map[string]int{},
+		VMUsage:     map[string]map[string]string{},
+		VMConfigs:   map[string]map[string]string{}, VMLogs: map[string][]string{},
+		VMStates:         map[string]string{},
+		Snapshots:        map[string][]string{},
+		CurrentSnapshot:  map[string]string{},
+		SnapshotStates:   map[string]string{},
+		SnapshotVersions: map[string]string{},
+		Installed:        map[string]bool{},
+		localLanguages:   map[string]bool{},
+		NetworkConfig:    map[string]string{"hostname": "mock"},
+		ArrayState:       map[string]string{"mdState": "STARTED"},
+		ParityState:      map[string]string{"active": "false"},
+		SensorValues:     map[string]string{},
+		USBValues:        map[string]string{},
+		OS:               map[string]string{"installed": "mock"},
+		Tasks:            map[string]string{},
+		Clock:            time.Unix(1700000000, 0).UTC(),
+		UPSState:         UPS{Reason: "no UPS configured"},
+		Report:           Diagnostic{"diagnostics.json", []byte(`{"fixture":true}`)},
 	}
 	return Adapters{
 		Backend:  "fake",
@@ -114,9 +154,42 @@ func NewFake() (Adapters, *FakeState) {
 		System:   FakeSystem{f},
 	}, f
 }
+func (f FakeStorage) HostStorageVersion(ctx context.Context, action string) (string, error) {
+	defer f.locked("version")()
+	if f.Versions["host"] == "" {
+		return "", errTarget
+	}
+	if action == "storage.array.stop" && (f.ParityState["active"] == "true" || f.ParityState["paused"] == "true" || f.ArrayState["shareMoverActive"] == "yes") {
+		return "", errTarget
+	}
+	if action == "storage.parity.pause" || action == "storage.parity.resume" {
+		if f.ParityState["active"] != "true" && f.ParityState["paused"] != "true" {
+			return "", errTarget
+		}
+	}
+	return storageDigest([]any{f.Versions["host"], f.ArrayState, f.ParityState}), nil
+}
+func (f FakeStorage) ParityHistory(ctx context.Context) (List[ParityRecord], error) {
+	defer f.locked("parityHistory")()
+	return List[ParityRecord]{Items: append([]ParityRecord{}, f.ParityRecords...)}, nil
+}
 func (f FakeStorage) Array(context.Context) (Fields, error) {
 	defer f.locked("array")()
 	return Fields{maps.Clone(f.ArrayState)}, nil
+}
+func (f FakeStorage) ChangeArray(ctx context.Context, start bool) (Reference, error) {
+	defer f.locked("changeArray")()
+	_, e := f.change("host", func() {
+		state := "STOPPED"
+		if start {
+			state = "STARTED"
+		}
+		f.ArrayState["mdState"] = state
+	})
+	if e != nil {
+		return Reference{}, e
+	}
+	return Reference{Ref: f.ArrayState["mdState"]}, nil
 }
 func (f FakeStorage) Disks(ctx context.Context, id string) (List[Disk], error) {
 	defer f.locked("disks")()
@@ -131,25 +204,16 @@ func (f FakeStorage) Disks(ctx context.Context, id string) (List[Disk], error) {
 	}
 	return out, nil
 }
-func (f FakeStorage) Maintenance(ctx context.Context, id string, start bool) (Reference, error) {
-	defer f.locked("maintenance")()
-	r, e := f.change("disk:"+id, func() {})
-	if e == nil {
-		if start {
-			f.Tasks[id] = r.Ref
-		} else {
-			delete(f.Tasks, id)
-		}
-	}
-	return r, e
-}
 func (f FakeStorage) Parity(context.Context) (Fields, error) {
 	defer f.locked("parity")()
 	return Fields{maps.Clone(f.ParityState)}, nil
 }
-func (f FakeStorage) ChangeParity(ctx context.Context, start bool) (Reference, error) {
+func (f FakeStorage) ChangeParity(ctx context.Context, op string) (Reference, error) {
 	defer f.locked("changeParity")()
-	return f.change("host", func() { f.ParityState["active"] = map[bool]string{true: "true", false: "false"}[start] })
+	return f.change("host", func() {
+		f.ParityState["active"] = strconv.FormatBool(op == "start" || op == "resume")
+		f.ParityState["paused"] = strconv.FormatBool(op == "pause")
+	})
 }
 func (f FakeShares) Names(ctx context.Context, id string) (List[string], error) {
 	defer f.locked("shares")()
@@ -184,14 +248,131 @@ func (f FakeVMs) Domains(ctx context.Context, id string) (List[string], error) {
 	defer f.locked("domains")()
 	return pick(slices.Sorted(maps.Keys(f.VMStates)), id)
 }
-func (f FakeVMs) Lifecycle(ctx context.Context, id string, start bool) (Reference, error) {
+func (f FakeVMs) Usage(ctx context.Context, id string) (Fields, error) {
+	defer f.locked("vmUsage")()
+	if f.VMStates[id] != "running" || len(f.VMUsage[id]) == 0 {
+		return Fields{}, errTarget
+	}
+	return Fields{Values: maps.Clone(f.VMUsage[id])}, nil
+}
+func (f FakeVMs) AutostartVersion(ctx context.Context, key string) (string, error) {
+	defer f.locked("version")()
+	if f.Versions[key] == "" {
+		return "", errTarget
+	}
+	return hash(f.Versions[key] + strconv.FormatBool(f.VMAutostart[strings.TrimPrefix(key, "vm:")])), nil
+}
+func (f FakeVMs) SetAutostart(ctx context.Context, id string, enabled bool) (Reference, error) {
+	defer f.locked("setAutostart")()
+	if err := authorize(ctx, "vm.autostart.update", "vm:"+id); err != nil {
+		return Reference{}, err
+	}
+	_, e := f.change("vm:"+id, func() { f.VMAutostart[id] = enabled })
+	if e != nil {
+		return Reference{}, e
+	}
+	return Reference{Ref: id + ":autostart=" + strconv.FormatBool(f.VMAutostart[id])}, nil
+}
+func (f FakeVMs) Lifecycle(ctx context.Context, id, operation string) (Reference, error) {
 	defer f.locked("lifecycle")()
-	return f.change("vm:"+id, func() { f.VMStates[id] = map[bool]string{true: "running", false: "shut off"}[start] })
+	op, ok := vmTransitions[operation]
+	if !ok {
+		return Reference{}, ErrNotApplied
+	}
+	if e := authorize(ctx, "vm.lifecycle."+operation, "vm:"+id); e != nil {
+		return Reference{}, e
+	}
+	_, e := f.change("vm:"+id, func() {
+		f.VMStates[id] = op.state
+		v := f.VMConfigs["vm:"+id]
+		for _, field := range []string{"memory_kib", "vcpus"} {
+			if operation == "start" && v["saved_"+field] != "" {
+				v["live_"+field] = v["saved_"+field]
+			}
+			if op.state == "shut off" {
+				delete(v, "live_"+field)
+			}
+		}
+	})
+	if e != nil {
+		return Reference{}, e
+	}
+	return Reference{Ref: id + ":" + f.VMStates[id]}, nil
+}
+func (f FakeVMs) ListSnapshots(ctx context.Context, id string) (List[string], error) {
+	defer f.locked("listSnapshots")()
+	if f.Versions["vm:"+id] == "" {
+		return List[string]{}, errTarget
+	}
+	return pick(f.Snapshots[id], "")
+}
+func (f FakeVMs) SnapshotVersion(ctx context.Context, key string) (string, error) {
+	defer f.locked("version")()
+	id, name, ok := catalog.ParseSnapshotKey(key)
+	if !ok || f.Versions["vm:"+id] == "" || !slices.Contains(f.Snapshots[id], name) {
+		return "", errTarget
+	}
+	return hash(f.Versions["vm:"+id] + ":" + f.SnapshotVersions[key]), nil
 }
 func (f FakeVMs) Snapshot(ctx context.Context, id, name string) (Reference, error) {
 	defer f.locked("snapshot")()
-	_, e := f.change("vm:"+id, func() { f.Snapshots[id] = append(f.Snapshots[id], name) })
-	return Reference{Ref: name}, e
+	if e := authorize(ctx, "vm.snapshot.create", "vm:"+id); e != nil {
+		return Reference{}, e
+	}
+	if slices.Contains(f.Snapshots[id], name) {
+		return Reference{}, ErrNotApplied
+	}
+	_, e := f.change("vm:"+id, func() {
+		f.Snapshots[id] = append(f.Snapshots[id], name)
+		f.CurrentSnapshot[id] = name
+		f.SnapshotStates[catalog.SnapshotKey(id, name)] = f.VMStates[id]
+		f.SnapshotVersions[catalog.SnapshotKey(id, name)] = disk.ID()
+	})
+	if e != nil {
+		return Reference{}, e
+	}
+	return Reference{Ref: name}, nil
+}
+func (f FakeVMs) RevertSnapshot(ctx context.Context, id, name string) (Reference, error) {
+	defer f.locked("revertSnapshot")()
+	key := catalog.SnapshotKey(id, name)
+	if e := authorize(ctx, "vm.snapshot.revert", key); e != nil {
+		return Reference{}, e
+	}
+	if !slices.Contains(f.Snapshots[id], name) {
+		return Reference{}, ErrNotApplied
+	}
+	if f.SnapshotStates[key] == "" {
+		return Reference{}, ErrNotApplied
+	}
+	_, e := f.change("vm:"+id, func() { f.CurrentSnapshot[id] = name; f.VMStates[id] = f.SnapshotStates[key] })
+	if e != nil {
+		return Reference{}, e
+	}
+	return Reference{Ref: f.CurrentSnapshot[id], VMState: f.VMStates[id]}, nil
+}
+func (f FakeVMs) DeleteSnapshot(ctx context.Context, id, name string) (Reference, error) {
+	defer f.locked("deleteSnapshot")()
+	key := catalog.SnapshotKey(id, name)
+	if e := authorize(ctx, "vm.snapshot.delete", key); e != nil {
+		return Reference{}, e
+	}
+	i := slices.Index(f.Snapshots[id], name)
+	if i < 0 {
+		return Reference{}, ErrNotApplied
+	}
+	_, e := f.change("vm:"+id, func() {
+		f.Snapshots[id] = slices.Delete(f.Snapshots[id], i, i+1)
+		delete(f.SnapshotStates, key)
+		delete(f.SnapshotVersions, key)
+		if f.CurrentSnapshot[id] == name {
+			delete(f.CurrentSnapshot, id)
+		}
+	})
+	if e != nil {
+		return Reference{}, e
+	}
+	return Reference{Ref: name}, nil
 }
 func (f FakeNetwork) Interfaces(context.Context) (List[json.RawMessage], error) {
 	defer f.locked("interfaces")()
@@ -255,7 +436,9 @@ func (f FakeSoftware) Plugin(ctx context.Context, id string, install bool) (Refe
 }
 func (f FakeSoftware) OSUpdate(context.Context) (Fields, error) {
 	defer f.locked("osUpdate")()
-	return Fields{maps.Clone(f.OS)}, nil
+	values := maps.Clone(f.OS)
+	delete(values, "prepared_registration")
+	return Fields{values}, nil
 }
 func (f FakeHardware) Sensors(context.Context) (Fields, error) {
 	defer f.locked("sensors")()
@@ -285,9 +468,15 @@ func (f FakeSystem) Notifications(context.Context) (List[string], error) {
 	defer f.locked("notifications")()
 	return pick(f.Messages, "")
 }
-func (f FakeSystem) Send(ctx context.Context, msg string) (Reference, error) {
+func (f FakeSystem) Send(ctx context.Context, event, msg string) (Reference, error) {
+	if authorize(ctx, "system.notifications.send", "host") != nil || !eventRefPattern.MatchString(event) {
+		return Reference{}, ErrNotApplied
+	}
 	defer f.locked("send")()
-	return f.change("host", func() { f.Messages = append(f.Messages, msg) })
+	if _, err := f.change("host", func() { f.Messages = append(f.Messages, msg) }); err != nil {
+		return Reference{}, err
+	}
+	return Reference{Ref: event}, nil
 }
 func (f FakeSystem) Diagnostics(context.Context) (Diagnostic, error) {
 	defer f.locked("diagnostics")()

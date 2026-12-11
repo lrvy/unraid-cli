@@ -52,3 +52,48 @@ func TestLocalIssueAndRevoke(t *testing.T) {
 		t.Fatal("revocation not persisted")
 	}
 }
+
+func TestRotateAndConcurrentIssue(t *testing.T) {
+	dir := t.TempDir()
+	var first bytes.Buffer
+	err := tokenCommand(dir, []string{"issue", "--label", "reader", "--out", filepath.Join(dir, "one")}, &first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSpace(first.String())
+	before, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tokenCommand(dir, []string{"init"}, &first); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := config.Load(dir)
+	if err != nil || reopened.PolicyVersion != before.PolicyVersion {
+		t.Fatal("init invalidated existing policy")
+	}
+	var rotated bytes.Buffer
+	if err := tokenCommand(dir, []string{"rotate", id, "--out", filepath.Join(dir, "two")}, &rotated); err != nil {
+		t.Fatal(err)
+	}
+	after, err := config.Load(dir)
+	two, readErr := os.ReadFile(filepath.Join(dir, "two"))
+	if err != nil || readErr != nil || len(after.Tokens) != 1 || strings.TrimSpace(rotated.String()) != id || after.Tokens[0].Label != "reader" || after.Tokens[0].Hash == before.Tokens[0].Hash || after.Tokens[0].Hash != disk.Hash(bytes.TrimSpace(two)) {
+		t.Fatal("incorrect rotation")
+	}
+	results := make(chan error, 2)
+	for _, name := range []string{"three", "four"} {
+		go func() {
+			results <- tokenCommand(dir, []string{"issue", "--out", filepath.Join(dir, name)}, new(bytes.Buffer))
+		}()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	end, err := config.Load(dir)
+	if err != nil || len(end.Tokens) != 3 {
+		t.Fatal("concurrent update was lost")
+	}
+}

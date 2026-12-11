@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"github.com/lrvy/unraid-cli/internal/adapters"
 	"net/http/httptest"
@@ -113,5 +114,39 @@ func TestA5ExecAuthorization(t *testing.T) {
 	}
 	if len(f.exec.Calls) != 4 {
 		t.Fatal("unexpected exec count")
+	}
+}
+
+type waitingInspect struct {
+	adapters.DockerAPI
+	entered, resume chan struct{}
+}
+
+func (b waitingInspect) Inspect(ctx context.Context, id string) (adapters.Container, error) {
+	close(b.entered)
+	select {
+	case <-b.resume:
+		return b.DockerAPI.Inspect(ctx, id)
+	case <-ctx.Done():
+		return adapters.Container{}, ctx.Err()
+	}
+}
+
+func TestA3RevocationDuringExecutionPreflight(t *testing.T) {
+	f := setup(t)
+	in := M{"target": first}
+	plan := f.plan("stop", in)
+	gate := waitingInspect{f.docker, make(chan struct{}), make(chan struct{})}
+	f.s.Docker = gate
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- f.call("stop", plan, "revoked-while-inspecting", in) }()
+	<-gate.entered
+	now := time.Now()
+	f.state.Tokens[0].Revoked = &now
+	f.save()
+	close(gate.resume)
+	check(t, <-done, 401)
+	if len(f.docker.Calls) != 0 {
+		t.Fatal("revoked subject dispatched after preflight")
 	}
 }

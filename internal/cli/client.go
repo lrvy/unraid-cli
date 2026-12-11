@@ -8,9 +8,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/lrvy/unraid-cli/internal/disk"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -38,30 +38,46 @@ func (c client) do(method, path string, v any, key string) ([]byte, error) {
 		}
 		body = bytes.NewReader(b)
 	}
+	headers := make(http.Header)
+	if body != nil {
+		headers.Set("Content-Type", "application/json")
+	}
+	if key != "" {
+		headers.Set("Idempotency-Key", key)
+	}
+	return c.request(method, path, headers, body)
+}
+
+func (c client) request(method, path string, headers http.Header, body io.Reader) ([]byte, error) {
+	resp, err := c.openRequest(method, path, headers, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(resp.Body)
+}
+
+// The caller owns the response body on success.
+func (c client) openRequest(method, path string, headers http.Header, body io.Reader) (*http.Response, error) {
 	r, e := http.NewRequest(method, c.base+path, body)
 	if e != nil {
 		return nil, usage("invalid server or request path")
 	}
+	r.Header = headers
 	r.Header.Set("Authorization", "Bearer "+c.token)
-	if body != nil {
-		r.Header.Set("Content-Type", "application/json")
-	}
-	if key != "" {
-		r.Header.Set("Idempotency-Key", key)
-	}
 	resp, e := c.http.Do(r)
 	if e != nil {
 		return nil, errors.New("agent connection failed; check URL, TLS and connectivity")
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
+		resp.Body.Close()
 		code := 3
 		if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 422 {
 			code = 2
 		}
 		return nil, &problem{code, resp.StatusCode, fmt.Sprintf("agent returned HTTP %d", resp.StatusCode)}
 	}
-	return io.ReadAll(resp.Body)
+	return resp, nil
 }
 func Main(args []string, out, stderr io.Writer, version string) int {
 	fs := flag.NewFlagSet("unraid-cli", flag.ContinueOnError)
@@ -99,6 +115,13 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 		fmt.Fprintln(stderr, "invalid agent URL")
 		return 2
 	}
+	if u.Scheme == "http" {
+		addr, _ := netip.ParseAddr(u.Hostname())
+		if !addr.IsLoopback() && !strings.EqualFold(u.Hostname(), "localhost") {
+			fmt.Fprintln(stderr, "TLS required outside loopback")
+			return 2
+		}
+	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: *skip}
 	defer tr.CloseIdleConnections()
@@ -116,7 +139,7 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 }
 func (c client) run(args []string) error {
 	if len(args) == 0 {
-		return usage("expected info, domains, workflows, workflow describe, plan, call, run lookup or artifact get")
+		return usage("expected info, domains, workflows, workflow describe, plan, call, run lookup, credential claim/put or artifact get/put")
 	}
 	var b []byte
 	var e error
@@ -143,15 +166,21 @@ func (c client) run(args []string) error {
 		if errors.As(e, &p) && p.status == 404 {
 			b, e = c.do("GET", "/runs/by-request/"+id, nil, "")
 		}
+	case "credential":
+		if len(args) > 1 && args[1] == "claim" {
+			b, e = c.claimCredential(args)
+		} else {
+			b, e = c.putFile(args, true)
+		}
 	case "artifact":
+		if len(args) > 1 && args[1] == "put" {
+			b, e = c.putFile(args, false)
+			break
+		}
 		if len(args) != 5 || args[1] != "get" || args[3] != "--out" {
 			return usage("artifact get <id> --out PATH")
 		}
-		b, e = c.do("GET", "/artifacts/"+url.PathEscape(args[2]), nil, "")
-		if e != nil {
-			return e
-		}
-		return disk.Write(args[4], b)
+		return c.getArtifact(args[2], args[4])
 	default:
 		return usage("unknown command")
 	}

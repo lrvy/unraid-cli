@@ -3,13 +3,14 @@
 <!ENTITY name        "unraid-cli">
 <!ENTITY author      "lrvy">
 <!ENTITY version     "@VERSION@">
-<!ENTITY pluginURL   "https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/unraid-cli.plg">
+<!ENTITY pluginURL   "https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg">
 <!ENTITY github      "lrvy/unraid-cli">
 ]>
 <PLUGIN name="&name;"
         author="&author;"
         version="&version;"
         pluginURL="&pluginURL;"
+        launch="Settings/UnraidCLI"
         icon="cog"
         min="7.4.1"
         support="https://github.com/&github;/issues"
@@ -20,7 +21,7 @@
 <![CDATA[
 ### @VERSION@
 - Initial packaged release for Unraid 7.4.1+.
-- Token-scoped local API for 40 actions across nine domains.
+- Token-scoped management actions across nine domains.
 - Durable preflight, idempotent dispatch and read-back receipts.
 - Local configuration at /boot/config/plugins/unraid-cli/unraid-cli.cfg.
 ]]>

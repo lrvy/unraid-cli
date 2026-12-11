@@ -1,0 +1,21 @@
+package adapters
+
+import "os"
+
+// The lab has no licensed SHFS instance. Stand in only for its read-only
+// system.LOCATION attribute on the two synthetic links. The mount ID used
+// below comes from the actual, previously opened directory file descriptor.
+func guestQueuedMkdirLocation(user *os.Root, id string) (string, error) {
+	if id != "cli-e2e-acl-a" && id != "cli-e2e-acl-b" {
+		return readShareLocation(user, id)
+	}
+	mounts, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return "", err
+	}
+	slot, err := mountInfoFor(user, string(mounts))
+	if err != nil || slot.fs != "tmpfs" || slot.source != "cli-queued-mkdir-user" || slot.target != "/mnt/user" || slot.root != "/" {
+		return "", errTarget
+	}
+	return "cache", nil
+}

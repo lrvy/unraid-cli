@@ -128,19 +128,29 @@ func definitions() []Action {
 	batch := Object(map[string]Schema{"targets": array(id, 64)}, "targets")
 	multi := Schema{Type: "object", OneOf: []Schema{single, batch}}
 	container := Object(map[string]Schema{"id": id, "state": Str, "version": Str, "started_at": Str}, "id", "state", "version")
+	logsInput := Object(map[string]Schema{"target": id, "tail": {Type: "integer", Minimum: 1, Maximum: 1000}}, "target")
+	logs := Object(map[string]Schema{"id": id, "stdout": Str, "stderr": Str, "truncated": Bool}, "id", "stdout", "stderr", "truncated")
+	stats := Object(map[string]Schema{"id": id, "read_at": Str, "cpu_usage_ns": Number, "memory_usage_bytes": Number, "memory_limit_bytes": Number, "network_rx_bytes": Number, "network_tx_bytes": Number}, "id", "read_at", "cpu_usage_ns", "network_rx_bytes", "network_tx_bytes")
+	size := Object(map[string]Schema{"id": id, "writable_bytes": Number, "root_fs_bytes": Number}, "id", "writable_bytes", "root_fs_bytes")
 	host := Schema{Type: "string", Pattern: "^host$"}
 	hostInput := Object(map[string]Schema{"target": host})
 	exec := Object(map[string]Schema{"target": host, "argv": array(Str, 128), "timeout": {Type: "integer", Minimum: 1, Maximum: 300}}, "argv")
-	result := Object(map[string]Schema{"exit_code": Number, "stdout": Str, "stderr": Str, "truncated": Bool, "timeout": Bool}, "stdout", "stderr", "truncated", "timeout")
-	info := Object(map[string]Schema{"hostname": Str, "version": Str, "uptime_seconds": Number}, "hostname", "version", "uptime_seconds")
+	result := Object(map[string]Schema{"exit_code": Number, "stdout": Str, "stderr": Str, "truncated": Bool, "timeout": Bool, "timeout_reason": Str}, "stdout", "stderr", "truncated", "timeout")
+	info := Object(map[string]Schema{"hostname": Str, "version": Str, "unraid_version": Str, "uptime_seconds": Number}, "hostname", "version", "uptime_seconds")
 	a := []Action{
+		{ID: "docker.container.remove", Effect: "write", Target: "container", Input: single, Output: runSchema(Object(map[string]Schema{"id": id, "absent": Bool}, "id", "absent")), Preflight: true, Evidence: "Stopped container deleted without force or volume removal, followed by Engine 404 for the same full ID", Requires: []string{"docker_socket"}},
 		{ID: "docker.inspect.get", Effect: "read", Target: "container", Input: single, Output: container, Evidence: "Docker Engine inspect by full ID", Requires: []string{"docker_socket"}},
-		{ID: "system.info.get", Effect: "read", Target: "host", Input: hostInput, Output: info, Evidence: "Host name, agent version and uptime", Backend: "auto"},
+		{ID: "docker.container.logs.get", Effect: "read", Target: "container", Input: logsInput, Output: logs, Evidence: "Bounded stdout and stderr from the full container ID", Requires: []string{"docker_socket"}},
+		{ID: "docker.container.stats.get", Effect: "read", Target: "container", Input: single, Output: stats, Evidence: "Timestamped CPU, memory and network counters from the full container ID", Requires: []string{"docker_socket"}},
+		{ID: "docker.container.size.get", Effect: "read", Target: "container", Input: single, Output: size, Evidence: "Docker Engine inspect writable-layer and root filesystem byte counts for the full ID", Requires: []string{"docker_socket"}},
+		{ID: "system.info.get", Effect: "read", Target: "host", Input: hostInput, Output: info, Evidence: "Host name, agent version, native Unraid release when available, and uptime", Backend: "auto"},
+		{ID: "docker.container.exec", Effect: "exec", Target: "container", Input: Object(map[string]Schema{"target": id, "argv": array(Str, 128), "timeout": {Type: "integer", Minimum: 1, Maximum: 300}}, "target", "argv"), Output: runSchema(result), Preflight: true, Evidence: "Bounded streams and observed exit from the exec instance in the approved container", Requires: []string{"docker_socket"}},
 		{ID: "system.exec.host", Effect: "exec", Target: "host", Input: exec, Output: runSchema(result), Evidence: "Observed exit, bounded stdout/stderr and timeout"},
 	}
-	for _, v := range []string{"start", "stop", "restart"} {
+	for _, v := range []string{"start", "stop", "restart", "pause", "unpause"} {
 		a = append(a, Action{ID: "docker.lifecycle." + v, Effect: "write", Target: "container", Input: multi, Output: runSchema(container), Preflight: true, Evidence: "Post-operation inspect of the same ID, state and native version", Requires: []string{"docker_socket"}})
 	}
+	a = append(a, dockerManagementActions()...)
 	return append(a, domainActions()...)
 }
 func Find(w, n string) (Action, bool) {
@@ -154,6 +164,23 @@ func Find(w, n string) (Action, bool) {
 func (a Action) Targets(m map[string]any) ([]string, error) {
 	if !a.Input.Valid(m) {
 		return nil, fmt.Errorf("input does not match %s schema", a.ID)
+	}
+	if a.Domain() == "docker" {
+		if err := a.validateDockerInput(m); err != nil {
+			return nil, err
+		}
+		if a.ID == "docker.container.update_image" {
+			return imageUpdateTargets(m)
+		}
+	}
+	if strings.HasPrefix(a.ID, "docker.containers.") && (a.ID != "docker.containers.rebuild_all" || m["targets"] == nil) {
+		return []string{"*"}, nil
+	}
+	if a.dockerNamedResource() {
+		if t, ok := m["target"].(string); ok {
+			return []string{a.Target + ":" + t}, nil
+		}
+		return []string{"*"}, nil
 	}
 	if a.Domain() != "docker" && a.ID != "system.exec.host" && a.ID != "system.info.get" {
 		return a.domainTargets(m)

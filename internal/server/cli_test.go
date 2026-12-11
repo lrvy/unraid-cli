@@ -146,10 +146,22 @@ func TestA8TLSCommandLine(t *testing.T) {
 		t.Fatal("explicit plan not used")
 	}
 	path := filepath.Join(t.TempDir(), "download")
-	meta := check(t, f.req("POST", "/artifacts", f.admin, "", "sample"), 200)
+	upload := filepath.Join(t.TempDir(), "report.txt")
+	if err := os.WriteFile(upload, []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	meta, _ := run(0, "artifact", "put", "--file", upload, "--action", "system.info.get", "--target", "host")
+	if meta["owner"] != "operator" || meta["filename"] != "report.txt" || meta["target"] != "host" {
+		t.Fatal("incorrect artifact binding")
+	}
+	ref, stderr := run(0, "credential", "put", "--file", upload, "--action", "identity.credential.set", "--target", "user:alice")
+	if len(ref) != 1 || ref["ref"] == nil || strings.Contains(stderr, "sample") {
+		t.Fatal("invalid write-only credential response")
+	}
+	run(0, "call", "docker.inspect.get", "--input-file", inputFile)
 	run(0, "artifact", "get", meta["id"].(string), "--out", path)
 	b, e := os.ReadFile(path)
-	if e != nil || string(b) != `"sample"` {
+	if e != nil || string(b) != "sample" {
 		t.Fatal("download mismatch")
 	}
 }

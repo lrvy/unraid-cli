@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"github.com/lrvy/unraid-cli/internal/artifacts"
 	"github.com/lrvy/unraid-cli/internal/auth"
 	"github.com/lrvy/unraid-cli/internal/catalog"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +79,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	m, e := s.artifacts.Get(r.PathValue("id"))
+	if errors.Is(e, os.ErrNotExist) {
+		s.serveFlashBytes(w, r)
+		return
+	}
 	if e != nil {
 		lookupError(w, e)
 		return
@@ -98,6 +104,12 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	st, e := f.Stat()
+	if e != nil || !st.Mode().IsRegular() {
+		internal(w)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": m.Filename}))
 	_, _ = io.Copy(w, f)

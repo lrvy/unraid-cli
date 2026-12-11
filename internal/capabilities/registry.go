@@ -90,12 +90,69 @@ func (r *Registry) get(ctx context.Context, fresh bool) Snapshot {
 }
 
 const (
-	Plugins = "/boot/config/plugins"
-	Emhttp  = "/var/local/emhttp"
-	Docker  = "docker_socket"
+	BootConfig = "/boot/config"
+	Plugins    = "/boot/config/plugins"
+	Emhttp     = "/var/local/emhttp"
+	Docker     = "docker_socket"
 )
 
-var paths = map[string]string{"mdcmd": "/usr/local/sbin/mdcmd", "virsh": "/usr/bin/virsh", "smartctl": "/usr/sbin/smartctl", "upsc": "/usr/bin/upsc", Plugins: Plugins, Emhttp: Emhttp, Docker: "/var/run/docker.sock"}
+var paths = map[string]string{
+	"update_btrfs":       "/usr/local/emhttp/webGui/include/update.btrfs.php",
+	"update_zfs":         "/usr/local/emhttp/webGui/include/update.zfs.php",
+	"btrfs_scrub":        "/usr/local/emhttp/plugins/dynamix/scripts/btrfs_scrub",
+	"btrfs_balance":      "/usr/local/emhttp/plugins/dynamix/scripts/btrfs_balance",
+	"zfs_scrub":          "/usr/local/emhttp/plugins/dynamix/scripts/zfs_scrub",
+	"notify":             "/usr/local/emhttp/webGui/scripts/notify",
+	"lsblk":              "/bin/lsblk",
+	"btrfs":              "/sbin/btrfs",
+	"zpool":              "/usr/sbin/zpool",
+	"findmnt":            "/bin/findmnt",
+	"trim_schedule":      "/usr/local/emhttp/webGui/include/update.trim.php",
+	"parity_schedule":    "/usr/local/emhttp/webGui/include/update.parity.php",
+	"update_cron":        "/usr/local/sbin/update_cron",
+	"sysdrivers_init":    "/usr/local/emhttp/plugins/dynamix/include/SysDriversInit.php",
+	"cpu_powermode":      "/usr/local/emhttp/webGui/scripts/powermode",
+	"mover":              "/usr/local/sbin/mover",
+	"wg":                 "/usr/bin/wg",
+	"iw":                 "/usr/sbin/iw",
+	"wireless":           "/usr/local/emhttp/webGui/scripts/wireless",
+	"wlan0":              "/sys/class/net/wlan0/wireless",
+	"samba_net":          "/usr/bin/net",
+	"tdbbackup":          "/usr/bin/tdbbackup",
+	"create_network_ini": "/usr/local/sbin/create_network_ini",
+	"show_interfaces":    "/usr/local/emhttp/webGui/scripts/show_interfaces",
+	"set_proxy":          "/usr/local/emhttp/plugins/dynamix/scripts/set_proxy",
+	"file_manager":       "/usr/local/emhttp/plugins/dynamix/nchan/file_manager",
+	"network_rules":      "/boot/config/network-rules.cfg",
+	"openssl":            "/usr/bin/openssl",
+	"provision_cert":     "/usr/local/emhttp/plugins/dynamix/include/ProvisionCert.php",
+	"rc_nginx":           "/etc/rc.d/rc.nginx",
+	"plugin_manager":     "/usr/local/sbin/plugin",
+	"ip":                 "/sbin/ip",
+	"inet1":              "/etc/rc.d/rc.inet1",
+	"ss":                 "/sbin/ss",
+	"ftpusers":           "/usr/local/emhttp/webGui/scripts/ftpusers",
+	"nfsSettings":        "/usr/local/emhttp/plugins/dynamix/scripts/nfsSettings",
+	"exportfs":           "/usr/sbin/exportfs",
+	"emhttp_socket":      "/var/run/emhttpd.socket",
+	"php":                "/usr/bin/php",
+	"ssh-keygen":         "/usr/bin/ssh-keygen",
+	"flash_backup":       "/usr/local/emhttp/webGui/scripts/flash_backup",
+	"smbclient":          "/usr/bin/smbclient",
+	"testparm":           "/usr/bin/testparm",
+	"emcmd":              "/usr/local/sbin/emcmd",
+	"mdcmd":              "/usr/local/sbin/mdcmd",
+	"parity_control":     "/usr/local/emhttp/webGui/scripts/parity_control",
+	"qemu_img":           "/usr/bin/qemu-img",
+	"wipefs":             "/sbin/wipefs",
+	"virsh":              "/usr/bin/virsh",
+	"smartctl":           "/usr/sbin/smartctl",
+	"upsc":               "/usr/bin/upsc",
+	BootConfig:           BootConfig,
+	Plugins:              Plugins,
+	Emhttp:               Emhttp,
+	Docker:               "/var/run/docker.sock",
+}
 
 // LocalFiles checks the exact paths used by the adapters, never running a tool.
 func LocalFiles() map[string]Fact {
@@ -105,9 +162,13 @@ func LocalFiles() map[string]Fact {
 		st, err := os.Stat(path)
 		if err == nil {
 			switch key {
-			case Plugins, Emhttp:
+			case BootConfig, Plugins, Emhttp, "wlan0":
 				f.Available = st.IsDir()
-			case Docker:
+			case "provision_cert", "trim_schedule", "parity_schedule", "language_upload", "os_release_check":
+				f.Available = st.Mode().IsRegular() && st.Mode().Perm()&0444 != 0
+			case "update_btrfs", "update_zfs", "network_rules", "system_task_queue", "system_reset_timezone":
+				f.Available = st.Mode().IsRegular()
+			case Docker, "emhttp_socket":
 				f.Available = st.Mode().Type() == os.ModeSocket
 			default:
 				f.Available = st.Mode().IsRegular() && st.Mode().Perm()&0111 != 0

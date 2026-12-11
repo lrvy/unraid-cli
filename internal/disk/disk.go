@@ -34,6 +34,21 @@ func Load(path string, v any) error {
 	return json.Unmarshal(b, v)
 }
 func Write(path string, b []byte) error {
+	return replace(path, b, nil, false)
+}
+
+// WriteOwned applies the native file's owner and permissions to the temporary
+// inode before publishing it. Private state files use Write.
+func WriteOwned(path string, b []byte, mode os.FileMode, uid, gid int) error {
+	return replace(path, b, func(f *os.File) error {
+		if err := f.Chown(uid, gid); err != nil {
+			return err
+		}
+		return f.Chmod(mode)
+	}, mode.Perm()&0077 == 0)
+}
+
+func replace(path string, b []byte, configure func(*os.File) error, requirePrivate bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -44,8 +59,27 @@ func Write(path string, b []byte) error {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
+	// Some mounts synthesize permissions even when chmod succeeds. Check the
+	// empty temporary file before writing bytes intended only for its owner.
+	if requirePrivate {
+		if err := configure(f); err != nil {
+			return err
+		}
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm()&0077 != 0 {
+			return fmt.Errorf("filesystem does not enforce owner-only file permissions")
+		}
+	}
 	if _, err = f.Write(b); err != nil {
 		return err
+	}
+	if configure != nil && !requirePrivate {
+		if err = configure(f); err != nil {
+			return err
+		}
 	}
 	if err = f.Sync(); err != nil {
 		return err
