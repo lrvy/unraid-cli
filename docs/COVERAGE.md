@@ -45,7 +45,7 @@
 
 **Evidence.** `internal/server/domains_test.go` exercises all 34 M2a actions through authenticated HTTP using stateful fakes, including target denial before adapter invocation, validation, preflight, write evidence and replay. Dedicated cases cover atomic batch failure, path escapes, credential scope and diagnostic downloads. `internal/adapters/native_files_test.go` uses temporary files to check config generations, symlink confinement and plugin approvals. `internal/adapters/native_tools_test.go` checks argv and readback using scripted tool replies, not real host tools.
 
-The M1 tests also exercise a compiled CLI over TLS, a synthetic Docker socket and harmless local subprocesses. These are workflow and adapter tests, not an audit of every WebUI action. The two GraphQL reads have been exercised against a live Unraid 7.4.1 API; no plugin installation or full WebUI action audit has been validated on a NAS.
+The M1 tests also exercise a compiled CLI over TLS, a synthetic Docker socket and harmless local subprocesses. These are workflow and adapter tests, not an audit of every native management action. The two GraphQL reads have been exercised against a live Unraid 7.4.1 API; no plugin installation or full action audit has been validated on a NAS.
 
 ## M2b backend and capability matrix
 
@@ -76,14 +76,14 @@ Every non-read action also requires an available, versioned backend fact (`local
 
 `internal/backends/graphql/queries/7.4/` contains the two fixed documents; `testdata/7.4/` in that package contains their synthetic replies. `client_test.go` checks requests and translation; `internal/server/backend_test.go` checks selection, persisted pins and zero dispatch on drift. The two reads were also exercised against a live Unraid 7.4.1 API (`4.37.12+023a3ca0`); plugin installation and the remaining actions are not live-validated.
 
-## Packaging and contract evidence
+## Packaging and contract evidence (pre-release)
 
 | Check | Evidence |
 | --- | --- |
 | A7 version gate | `make package-test` rejects Unraid `7.4.0` and installs `7.4.1` and `7.4.10` in a temporary root. |
 | A7 install lifecycle | The same test installs, reinstalls over an edited config, and removes the package while preserving config and state. |
-| Package integrity | `dist/SHA256SUMS` records the `.txz`, `.plg` and CA template; the v0.1.0 release asset matches the checksum. |
+| Package integrity | `dist/SHA256SUMS` records the `.txz`, `.plg` and CA template; this is local build evidence, not a published release. |
 | A8 OpenAPI | `scripts/check_openapi.py` validates the generated document as OpenAPI 3.0.3 with 90 paths. |
 | Manifests | The `.plg`, CA template and `ca_profile.xml` parse as XML in the offline package test. |
-| Release | `v0.1.0` prerelease assets are published on GitHub Releases. |
+| Release gate | Packaging, tagging and publishing remain blocked until every in-scope action has implementation, simulated acceptance and the required real-NAS evidence. |
 
