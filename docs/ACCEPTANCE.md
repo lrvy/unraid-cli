@@ -13,6 +13,11 @@ The working tree on `dev/native-domain-coverage` was rebuilt and re-run on the i
 | Race detector | `CC="zig cc" CGO_ENABLED=1 go test -p 1 -race -count=1 ./...` | all packages `ok`, exit 0 (adapters 38.3s, server 30.5s) |
 | Stopped-array acceptance | `UNRAID_STORAGE_STOPPED_E2E=1 bash tests/e2e/native/storage-stopped.sh` | `STORAGE_STOPPED_ACCEPTANCE_PASS` — array/parity reads, parity history, disk inventory with scoped reads, global disk settings round trip, ATA long+short self-tests, SMART settings, pool assign/unassign without media writes, pool create/remove, slot assign/unassign with byte-exact restoration, idempotent stop, and fourteen native precondition denials before dispatch |
 | Packaging | `make package && make package-test` (host) | `.plg`, `.txz`, CA XML and SHA256SUMS built; install/upgrade/reinstall/remove and the 7.4.0 rejection gate pass |
+| Installed plugin lifecycle | `bash tests/e2e/plugin/package-lifecycle.sh` | `PASS` ×3 — native uninstall removed the service and listener while preserving configured state, the 0.0.0 fixture upgraded to the candidate binary, forced reinstall retained configuration, state and the candidate executable |
+| Installed authentication | `bash tests/e2e/plugin/guest-auth.sh` | `PASS` — package versions, pinned TLS, scoped discovery, seven native reads, artifact bytes and token revocation |
+| Scoped OpenAPI | `bash tests/e2e/plugin/scoped-openapi.sh` + `scripts/check_openapi.py` | offline `596 paths / 300 actions`, read-only view `11 / 1`, read/write view `16 / 3`; all three documents are valid OpenAPI 3.0.3 |
+| Installed service events | `bash tests/e2e/plugin/service-events.sh` | `PASS` ×2 — start waits for shared storage, repeated events keep one process, array stop retains state, stale or unrelated Agent PIDs survive stop and a managed legacy service stops |
+| Public content review | repository + archive scan | no private keys, real addresses or personal paths in the committed tree; commit author and archive layout clean |
 
 ### Environment limit for running-array rows
 
