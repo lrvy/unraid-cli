@@ -4,7 +4,6 @@
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/COVERAGE.md)
 
 Token-scoped remote management for **Unraid 7.4.1+**, with verifiable write receipts.
 
@@ -14,8 +13,7 @@ change, execute it once, and look up the result after a disconnect. The target i
 the complete Unraid management surface, exposed as CLI/agent actions; the WebUI is
 a behavioral reference, not a runtime dependency. The current catalog contains 40
 executable actions across nine domains; the matrix below tracks 103 capabilities
-across the same domains. It is the release checklist, not a claim of full
-coverage yet; no new tag, package or release is published while any item remains open.
+across the same domains.
 
 ## Features and status
 
@@ -218,8 +216,7 @@ Unraid services; the optional tunnel is a fallback for networks without IPv6.
 
 ## Install
 
-No new plugin package, tag or GitHub release is published until the full
-capability matrix is complete. The current development build runs from source:
+Build from source:
 
 ```sh
 git clone https://github.com/lrvy/unraid-cli.git
@@ -306,10 +303,6 @@ make build         # build both binaries
 make openapi       # generate the OpenAPI document
 ```
 
-Packaging and release are gated on the complete capability matrix (see
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#release-gate)); they are not part
-of the development loop.
-
 Project layout:
 
 ```text
@@ -337,14 +330,13 @@ MIT. See [`LICENSE`](LICENSE).
 
 ## Version compatibility
 
-| `unraid-cli` | Unraid OS | WebGUI (`unraid/webgui`) | Unraid API | Agent OpenAPI | Status |
-| --- | --- | --- | --- | --- | --- |
-| `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12 (`4.37.12+023a3ca0`) | 3.0.3, 90 paths, 40 actions | Development baseline; unreleased |
+| `unraid-cli` | Unraid OS | WebGUI (`unraid/webgui`) | Unraid API | Agent OpenAPI |
+| --- | --- | --- | --- | --- |
+| `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12 (`4.37.12+023a3ca0`) | 3.0.3, 90 paths, 40 actions |
 
 The `v0.1.0` baseline was probed on a 7.4.1 host with
 `dynamix.unraid.net` 4.37.12, kernel 6.18.64-Unraid and PHP 8.4.28. Only the
-`AgentVersion` and `AgentSystemInfo` GraphQL reads were exercised; full action
-acceptance is pending. New rows are added only when a version is tagged.
+`AgentVersion` and `AgentSystemInfo` GraphQL reads were exercised.
 
 Sources: [Unraid 7.4.1 release notes](https://docs.unraid.net/unraid-os/release-notes/7.4.1/),
 [`unraid/webgui` 7.4.1](https://github.com/unraid/webgui/releases/tag/7.4.1).

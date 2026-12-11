@@ -4,15 +4,13 @@
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/COVERAGE.md)
 
 面向 **Unraid 7.4.1+** 的受限 Token 远程管理工具，写入操作带可核对的回执。
 
 `unraid-cli` 由 NAS 本机服务和 Go CLI 组成。它提供按权限过滤的管理接口，让自动化程序
 预检变更、只执行一次，并在连接断开后查清结果。目标是覆盖完整的 Unraid 管理面，
 全部以 CLI/Agent 动作提供；WebUI 只作为行为参考，不是运行依赖。当前目录包含九个业务域的
-40 个可执行动作；下面的矩阵跟踪同一范围内的 103 项能力。该矩阵是发布检查表，
-不代表已经全覆盖；任何一项未完成前，不发布新的 tag、包或 Release。
+40 个可执行动作；下面的矩阵跟踪同一范围内的 103 项能力。
 
 ## 功能与状态
 
@@ -214,7 +212,7 @@ libvirt 或宿主机工具；每个请求都会经过授权、预检、后端版
 
 ## 安装
 
-在完整能力矩阵完成之前，不发布新的插件包、tag 或 GitHub Release。当前开发版本从源码运行：
+从源码构建：
 
 ```sh
 git clone https://github.com/lrvy/unraid-cli.git
@@ -298,9 +296,6 @@ make build         # 构建两个程序
 make openapi       # 生成 OpenAPI 文档
 ```
 
-打包和发布以完整能力矩阵为前置条件（见
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#release-gate)），不属于日常开发流程。
-
 项目布局：
 
 ```text
@@ -326,13 +321,13 @@ MIT，见 [`LICENSE`](LICENSE)。
 
 ## 版本兼容矩阵
 
-| `unraid-cli` | Unraid OS | WebGUI（`unraid/webgui`） | Unraid API | Agent OpenAPI | 状态 |
-| --- | --- | --- | --- | --- | --- |
-| `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12（`4.37.12+023a3ca0`） | 3.0.3，90 paths，40 actions | 开发基线；未发布 |
+| `unraid-cli` | Unraid OS | WebGUI（`unraid/webgui`） | Unraid API | Agent OpenAPI |
+| --- | --- | --- | --- | --- |
+| `v0.1.0` | 7.4.1 | 7.4.1 | 4.37.12（`4.37.12+023a3ca0`） | 3.0.3，90 paths，40 actions |
 
 `v0.1.0` 基线在 7.4.1 主机上探测：`dynamix.unraid.net` 4.37.12、内核
 6.18.64-Unraid、PHP 8.4.28。仅实测了 `AgentVersion` 与 `AgentSystemInfo`
-两个 GraphQL 读操作；完整动作验收尚未完成。只有打 tag 的版本才会新增行。
+两个 GraphQL 读操作。
 
 来源：[Unraid 7.4.1 发布说明](https://docs.unraid.net/unraid-os/release-notes/7.4.1/)、
 [`unraid/webgui` 7.4.1](https://github.com/unraid/webgui/releases/tag/7.4.1)。
