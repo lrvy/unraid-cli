@@ -15,7 +15,7 @@ the complete Unraid management surface, exposed as CLI/agent actions; the WebUI 
 a behavioral reference, not a runtime dependency. The current catalog contains 40
 executable actions across nine domains; the matrix below tracks 103 capabilities
 across the same domains. It is the release checklist, not a claim of full
-coverage yet; no tag, package or release is published while any item remains open.
+coverage yet; no new tag, package or release is published while any item remains open.
 
 ## Features and status
 
@@ -218,8 +218,8 @@ Unraid services; the optional tunnel is a fallback for networks without IPv6.
 
 ## Install
 
-No plugin package, tag or GitHub release is published until the full capability
-matrix is complete. The current development build runs from source:
+No new plugin package, tag or GitHub release is published until the full
+capability matrix is complete. The current development build runs from source:
 
 ```sh
 git clone https://github.com/lrvy/unraid-cli.git
