@@ -1,41 +1,41 @@
 @startuml
-title 聚合边界：跨聚合仅引用标识或版本
+title Aggregate boundaries: cross-aggregate references use only IDs or versions
 hide empty members
-class "插件安装 PluginInstallation" as Installation <<聚合根>>
-class "令牌 Token" as Token <<聚合根>> {
-  主体标识 / 摘要 / 撤销时间
+class "Plugin installation (PluginInstallation)" as Installation <<aggregate root>>
+class "Token" as Token <<aggregate root>> {
+  Subject ID / digest / revocation time
 }
-class "策略集 PolicySet" as Policy <<聚合根>> {
-  全局上限 / 域模式 / 版本
+class "Policy set (PolicySet)" as Policy <<aggregate root>> {
+  Global ceiling / domain mode / version
 }
-class "动作定义 ActionDefinition" as Action <<聚合根>> {
-  稳定标识 / 效果 / 完成条件
+class "Action definition (ActionDefinition)" as Action <<aggregate root>> {
+  Stable ID / effect / completion criteria
 }
-class "能力快照 CapabilitySnapshot" as Cap <<聚合根>> {
-  后端 / 版本 / 探测事实
+class "Capability snapshot (CapabilitySnapshot)" as Cap <<aggregate root>> {
+  Backend / version / observed facts
 }
-class "计划 Plan" as Plan <<聚合根>> {
-  输入摘要 / 目标版本 / 期限
+class "Plan" as Plan <<aggregate root>> {
+  Input digest / target versions / expiry
 }
-class "运行 Run" as Run <<聚合根>> {
-  主体 + 请求标识 / 状态
+class "Run" as Run <<aggregate root>> {
+  Subject + request ID / status
 }
-class "逐目标结果" as Result <<实体>>
-class "完成证据 Evidence" as Evidence <<值对象>>
-class "制品 Artifact" as Artifact <<聚合根>> {
-  归属 / 目标 / 期限
+class "Per-target result" as Result <<entity>>
+class "Completion evidence (Evidence)" as Evidence <<value object>>
+class "Artifact" as Artifact <<aggregate root>> {
+  Owner / target / expiry
 }
-class "回执 Receipt" as Receipt <<投影>>
-Installation ..> Policy : 本地管理入口
-Plan --> Token : 绑定主体
-Plan --> Policy : 绑定版本
-Plan --> Cap : 固定后端（目标）
-Plan --> Action : 绑定动作
-Run --> "0..1" Plan : 需要预检时校验
-Run --> Token : 按主体隔离
-Run *-- "0..*" Result : 按稳定目标记录
+class "Receipt" as Receipt <<projection>>
+Installation ..> Policy : local administration entry point
+Plan --> Token : binds subject
+Plan --> Policy : binds version
+Plan --> Cap : pins backend (target design)
+Plan --> Action : binds action
+Run --> "0..1" Plan : validates when preflight is required
+Run --> Token : isolated by subject
+Run *-- "0..*" Result : recorded by stable target
 Result *-- "0..1" Evidence
-Receipt ..> Run : 同一事实源
-Artifact --> Token : 归属
-Artifact --> Action : 限定用途
+Receipt ..> Run : same source of truth
+Artifact --> Token : belongs to
+Artifact --> Action : restricts use
 @enduml

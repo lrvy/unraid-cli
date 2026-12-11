@@ -1,244 +1,246 @@
-# Unraid 受限管理控制面：领域与架构决策
+# Unraid Restricted Management Control Plane: Domain and Architecture Decisions
 
-## 领域愿景与非目标
+## Domain Vision and Non-Goals
 
-**一句话定位：管理员在 NAS 本机划定授权边界；远端调用者用受限 Token 操作 Unraid，并在连接断开后仍能查清每个目标上发生了什么。** 两个问题决定一个动作能否交付：派发前，能否证明有权操作**这些**资源？派发后，有什么证据能把结果归到**这次**操作？
+**In one sentence: the administrator sets authorization boundaries locally on the NAS; remote callers operate Unraid with a restricted Token and can still determine what happened to each target after a disconnect.** Two questions determine whether an action is ready to ship: before dispatch, can we prove the caller is authorized to act on **these** resources? After dispatch, what evidence ties the outcome to **this** operation?
 
-[外部契约](SPEC.md)优先于本文；[原架构决策](ARCHITECTURE.md)与[设计取舍](RELATED.md)解释技术选择。下文称“现状”时以本仓库源码为准，“目标/建议”不代表已经发布。[M1 覆盖表](COVERAGE.md)记录 Docker 和 system 的六个动作；当前源码另有 `catalog/domains.go`、本机适配器和域测试，不能由此推导九域已验收。产品目标是 7.4.1 起的 WebUI 管理动作，不构成对所有后续 OS、硬件或 GraphQL 大版本的兼容承诺。
+The [external contract](SPEC.md) takes precedence over this document; the [original architecture decisions](ARCHITECTURE.md) and [design trade-offs](RELATED.md) explain the technical choices. Below, “current” refers to the source in this repository; “target” or “proposed” does not mean shipped. The [M1 coverage table](COVERAGE.md) records six Docker and system actions. The current source also includes `catalog/domains.go`, local adapters, and domain tests; none of that implies that all nine domains have passed acceptance. The product target is a headless CLI/agent control plane for the complete native management surface starting with 7.4.1. The public Unraid WebUI source is the behavioral reference for coverage; operation does not depend on browser automation or require a graphical WebUI. This target is not a promise of compatibility with every subsequent OS release, piece of hardware, or GraphQL major version.
 
-**边界：** 不做 WebUI 主题、导航和布局；不做交互式终端、声明式 IaC、通用 GraphQL 代理或第二套 MCP 控制面。不在远端发放官方管理员 Key，不用全机 shell 代替逐动作授权。不承诺外部系统恰好执行一次或跨后端自动回滚。插件本地授权页、管理入口恢复、单次非交互命令、控制台授权交接仍在 SPEC 范围内。
+**Boundaries:** WebUI themes, navigation, and layout are out of scope, as are interactive terminals, declarative IaC, a generic GraphQL proxy, and a second MCP control plane. Do not issue official administrator Keys remotely or substitute a machine-wide shell for per-action authorization. There is no promise of exactly-once execution by external systems or automatic rollback across backends. The plugin’s local authorization page, recovery of administrative access, one-shot non-interactive commands, and console authorization handoff remain within the scope of the SPEC.
 
-## 如何阅读这些图
+## How to Read the Diagrams
 
-1. [上下文映射](diagrams/01-context-map.svg)：先找谁有权定义术语，箭头指向供应方，双向线表示共同维护契约。
-2. [部署与信任边界](diagrams/02-container.svg)：看 Bearer 到哪里为止、官方 Key 留在哪里。三个子系统不是三个守护进程。
-3. [聚合模型](diagrams/03-gateway-domain-model.svg)：实心菱形内才是同一一致性边界；箭头不意味着共享可写对象。
-4. [运行状态机](diagrams/04-run-state-machine.svg)：沿证据而非 HTTP 返回码读图；恢复箭头表示观察，不表示再次派发。
-5. [Go 包布局](diagrams/05-go-package-layout.svg)：看目标依赖方向；新增包与已有包的区别见目录树。图源及离线可读的 SVG 同在 `diagrams/`；重新生成需要联网运行 `python3 docs/diagrams/render.py`。
+1. [Context map](diagrams/01-context-map.svg): first identify who has the authority to define each term. Arrows point to suppliers; two-way lines indicate a jointly maintained contract.
+2. [Deployment and trust boundaries](diagrams/02-container.svg): see where the Bearer token stops and where the official Key stays. The three subsystems are not three daemons.
+3. [Aggregate model](diagrams/03-gateway-domain-model.svg): only what is grouped by a filled diamond shares a consistency boundary; an arrow does not imply a shared writable object.
+4. [Run state machine](diagrams/04-run-state-machine.svg): follow the evidence, not HTTP status codes. Recovery arrows mean observation, not redispatch.
+5. [Go package layout](diagrams/05-go-package-layout.svg): read the intended dependency direction; the directory tree distinguishes new packages from existing ones. Sources and offline-readable SVGs are in `diagrams/`; regeneration requires network access and `python3 docs/diagrams/render.py`.
+6. [Agent topology](diagrams/06-unraid-agent-topology.svg): the CLI reaches one HTTPS control plane; authorization, plans, receipts and backend selection stay inside the NAS service.
+7. [SNI ingress topology](diagrams/07-unraid-sni-topology.svg): public TLS terminates at the SNI proxy; the WAF is the only path to the Unraid services, with an optional tunnel fallback.
 
-## 子域划分
+## Subdomains
 
-|子域|归入的能力|为何在这里|
+|Subdomain|Capabilities it includes|Why they belong here|
 |---|---|---|
-|核心（core）|按真实效果和资源求许可交集；可执行动作定义；计划绑定、至多一次派发、逐项取证和回查|差异不在“能调 Docker”，而在策略变化、并发重试、设备被替换时仍能拒绝错误写入，且结论可核实。这些规则必须自己拥有。|
-|支撑（supporting）|CA 安装与本地管理、能力探测与后端翻译、制品与只写输入、CLI 交互|为核心提供可信的环境、输入和反馈渠道；必须懂 NAS 的目标与版本，但更换 UI、后端或客户端不能改变许可与回执语义。|
-|通用（generic）|HTTPS、随机数与哈希、HTTP/JSON 编解码、受限文件读写、结构化日志|使用成熟机制，不自制密码协议或存储引擎。日志传输是通用技术，哪些字段可记录、何为完成证据却是领域规则。|
+|Core (core)|Intersect permissions based on actual effects and resources; define executable actions; bind plans, dispatch at most once, collect per-item evidence, and look up outcomes|The distinction is not “can call Docker.” It is the ability to refuse an incorrect write even when policy changes, retries race, or a device is replaced, and to substantiate the conclusion. We must own these rules.|
+|Supporting (supporting)|CA installation and local administration, capability probing and backend translation, artifacts and write-only inputs, CLI interaction|These provide the core with a trustworthy environment, inputs, and feedback channels. They must understand NAS targets and versions, but replacing a UI, backend, or client must not change permission or receipt semantics.|
+|Generic (generic)|HTTPS, randomness and hashing, HTTP/JSON encoding and decoding, restricted file I/O, structured logging|Use established mechanisms rather than inventing cryptographic protocols or storage engines. Log transport is generic technology; which fields may be recorded and what counts as evidence of completion are domain rules.|
 
-`storage / shares / docker / vm / network / identity / software / hardware / system` 是用户找工作的九个**业务域**，不是九个微服务。尤其要区分：`identity.share_access.update` 管理 NAS 用户的共享权限；网关“身份与策略”裁决谁可以调用该动作。授权前要解析“用户 + 每一份共享”，不会因动作归入一个域就只查一个目标。
+`storage / shares / docker / vm / network / identity / software / hardware / system` are nine **business domains** in which users find tasks, not nine microservices. In particular, `identity.share_access.update` manages a NAS user’s share permissions; the gateway’s Identity and Policy context decides who may invoke that action. Resolve “the user + every share” before authorization. Classifying an action under one domain does not mean checking only one target.
 
-## 限界上下文与数据主权
+## Bounded Contexts and Data Ownership
 
-下表的“事件”是向其他上下文表达的**已发生事实**，是应用层和审计可消费的词汇，不是新 HTTP 接口，也不要求消息队列、事件溯源或公开订阅。单机内可用返回值、已提交的记录或重读配置传递；落盘失败不得发布成功事实。
+The “events” below express **facts that have already occurred** to other contexts. They provide a vocabulary for the application layer and audit, not new HTTP endpoints, and require neither a message queue, event sourcing, nor public subscriptions. Within one machine they can be conveyed by return values, committed records, or rereading configuration. Do not publish a success event if persistence fails.
 
-|上下文（归属）|职责|不变量|拥有的数据|对外事件（目标模型）|
+|Context (owner)|Responsibility|Invariants|Data owned|Outgoing events (target model)|
 |---|---|---|---|---|
-|插件与本地管理（CA plugin）|使网关在受支持的 NAS 上安装、托管、可恢复；提供本机设置入口|不支持或摘要不符时不启动；本地管理权不委托给远程动作 Token|安装登记、包版本/摘要、监听与证书配置、服务配置；授权记录由下一行定义|安装已核实、监听设置已变更、服务已停止|
-|身份与策略（gateway 规则，本机管理写入）|识别主体，裁决动作、目标、效果与 exec 参数|域不能突破全局上限；任一必需目标未获准则零派发；撤销对新请求生效|Token 记录、授权集合、PolicySet 版本与命令规则|Token 已签发/已撤销、策略版本已变更|
-|动作目录（gateway）|把定义投影成动作校验、工作流详情和在线 OpenAPI|同一 ID 的效果、目标解析和完成条件必须一致；可见不等于已授权执行|动作定义、schema、工作流归属、后端能力要求（目标）|动作定义已登记、可见目录已重算|
-|执行与事务（gateway）|预检、绑定、派发、观察和回查|先持久化再派发；同主体同请求不再派发；只按证据推进|Plan、Run、逐目标结果、可关联的原生任务标识|计划已建立、回执已落盘、任务已启动、结果已核实/待核实|
-|后端集成（gateway）|探测并选择一个有能力的实现；翻译稳定目标、原生版本和读回值|预检后不换后端；适配器不能扩大授权；原生模型不泄漏成公共协议|探测快照、版本化查询文档、目标到原生标识的映射；资源真实状态仍归原生系统|能力已探测/失效、原生状态已观察|
-|制品与敏感输入（gateway）|管理可下载字节及不可读的临时秘密|制品下载重新授权；秘密只能按原主体/动作/目标在期限内消费一次，绝无下载接口|普通文件、元数据；独立易失凭据库|制品已生成/过期、凭据引用已消费（均不带内容）|
-|客户端体验（CLI）|发现当前动作、显式确认、输出结果、按原标识回查|不做授权裁判；连接失败不宣告业务失败；输出可供脚本解析|客户端 Token 文件由调用者保管；请求 UUID 由调用者从 stderr 留存，不持有回执真本|请求标识已告知、回执已取得（客户端观察）|
+|Plugin and Local Administration (CA plugin)|Install, supervise, and recover the gateway on a supported NAS; provide local access to settings|Do not start on an unsupported system or a digest mismatch; remote action Tokens do not confer local administrative authority|Installation registration, package version/digest, listener and certificate settings, service configuration; the next row defines authorization records|Installation verified, listener settings changed, service stopped|
+|Identity and Policy (gateway rules, written by local administration)|Identify the subject and adjudicate actions, targets, effects, and exec arguments|A domain cannot exceed the global ceiling; deny dispatch entirely if any required target is unauthorized; revocation applies to new requests|Token records, grant sets, PolicySet version and command rules|Token issued/revoked, policy version changed|
+|Action Catalog (gateway)|Project definitions into action validation, workflow details, and live OpenAPI|For a given ID, effects, target resolution, and completion criteria must agree; visibility does not authorize execution|Action definitions, schemas, workflow membership, backend capability requirements (target)|Action definition registered, visible catalog recomputed|
+|Execution and Transactions (gateway)|Preflight, bind, dispatch, observe, and look up runs|Persist before dispatch; do not redispatch the same request for the same subject; advance only on evidence|Plan, Run, per-target results, correlatable native task identifiers|Plan created, receipt persisted, task started, result verified/awaiting verification|
+|Backend Integration (gateway)|Probe and select a capable implementation; translate stable targets, native versions, and readback values|Do not switch backends after preflight; adapters cannot expand authorization; the native model must not leak into the public protocol|Probe snapshots, versioned query documents, mappings from targets to native identifiers; the native system remains authoritative for actual resource state|Capability detected/invalidated, native state observed|
+|Artifacts and Sensitive Inputs (gateway)|Manage downloadable bytes and temporary secrets that cannot be read back|Reauthorize artifact downloads; a secret can be consumed only once, for the original subject/action/target, before expiry, and has no download endpoint|Ordinary files and metadata; separate volatile credential store|Artifact generated/expired, credential reference consumed (no event includes contents)|
+|Client Experience (CLI)|Discover current actions, confirm explicitly, output results, and look up runs by their original identifiers|Do not adjudicate authorization; a connection failure does not establish business failure; output must be script-readable|The caller safeguards the client Token file and saves the request UUID from stderr; the client does not hold the authoritative receipt|Request identifier communicated, receipt obtained (client observations)|
 
-**上下文映射与具体接口。** `catalog.Action` 与 `server/workflow.go` 是**合作关系**：动作作者和执行者共同维护“如何识别目标、如何证明完成”的测试；不能只新增一行 OpenAPI。`policy.Policy` 是执行与制品上下文的**供应方**，`permitted`、`scope` 是客户；由客户提出跨目标、撤销后下载等验收反例。插件设置页也是授权管理用例的客户，而不是第二个策略引擎。CLI 是已发布语言（`/api/v2`、OpenAPI 3.0.3）的**遵奉者**；上游改变 GraphQL 字段不应导致 CLI 改命令。CA 清单同样遵奉原生插件管理器。执行上下文是 `adapters.DockerAPI`、`Versioner` 等端口的客户；`adapters` 和拟建的 GraphQL 包是面向外部模型的**防腐层**，例如把 Engine inspect 翻译为同一完整 ID 的状态与版本，不把任意 Docker 路径开放给调用者。
+**Context map and concrete interfaces.** `catalog.Action` and `server/workflow.go` are **partners**: action authors and executors jointly maintain tests for how to identify targets and prove completion. Adding an OpenAPI entry is not enough. `policy.Policy` is the **supplier** to the execution and artifact contexts; `permitted` and `scope` are its customers. Customers supply acceptance counterexamples such as cross-target access and downloads after revocation. The plugin settings page is also a customer of authorization-management use cases, not a second policy engine. The CLI is a **conformist** to the published language (`/api/v2`, OpenAPI 3.0.3); an upstream GraphQL field change should not require a CLI command change. The CA manifest likewise conforms to the native plugin manager. The execution context is the customer of ports such as `adapters.DockerAPI` and `Versioner`; `adapters` and the proposed GraphQL package form an **anti-corruption layer** for external models. For example, translate Engine inspect into state and version for the same full ID rather than exposing arbitrary Docker paths to callers.
 
-## 统一语言与战术设计
+## Ubiquitous Language and Tactical Design
 
-|术语|在本系统中意味着什么（以及不意味着什么）|
+|Term|What it means in this system (and what it does not mean)|
 |---|---|
-|Workflow / ActionDefinition|工作流按管理目的组织动作；动作是有稳定 ID、输入/输出、Effect、Target 和完成条件的最小契约。工作流不是跨动作原子事务。|
-|Subject / Token|主体是已验证的 Token 记录标识；Token 明文是持有者秘密，不是日志里的主体 ID。不要用可变 label 做归属键。|
-|Effect / Target|Effect 按实际副作用分 `read/write/exec/external`，不是 HTTP 方法。Target 是规范化的资源键（完整容器 ID、VM UUID、稳定磁盘标识、授权共享根等），不是 UI 显示名。|
-|Capability / Backend|Capability 回答“这台机器、这个版本支持哪项操作、根据什么”；Backend 是能执行且能取证的具体原生实现。能探测到不等于有权使用。|
-|Plan|有期限的预检绑定，不是锁、排程或永久许可证。预检之后资源仍可能变化。|
-|Request ID / Run ID|前者由客户端生成、作为 `Idempotency-Key`；后者标识主体命名空间内的一次运行。二者均非访问凭证。|
-|Run / Receipt|Run 是一项写意图的唯一权威记录；Receipt 是它在某一时刻的可查询表示，包含逐项结果，不是单独写入的第二本账。|
-|Evidence|可关联到动作和稳定目标的原生观察：任务标识证明启动，配置摘要证明保存，读回值才能支持相应完成条件。三者不能互相替代。|
-|Artifact / CredentialRef|前者指向限时可下载的普通内容；后者是只写通道生成的一次性句柄。二者都不是可转让权限。|
+|Workflow / ActionDefinition|A workflow groups actions by administrative purpose. An action is the smallest contract with a stable ID, inputs/outputs, Effect, Target, and completion criteria. A workflow is not an atomic transaction across actions.|
+|Subject / Token|The subject is the identifier of an authenticated Token record. The plaintext Token is a bearer secret, not the subject ID in logs. Do not use a mutable label as an ownership key.|
+|Effect / Target|Effect classifies actual side effects as `read/write/exec/external`; it is not the HTTP method. A Target is a normalized resource key (full container ID, VM UUID, stable disk identifier, authorized share root, etc.), not a UI display name.|
+|Capability / Backend|A Capability answers “which operation does this machine support at this version, and on what basis?” A Backend is a specific native implementation that can both execute and provide evidence. Detecting it does not authorize its use.|
+|Plan|A time-limited preflight binding, not a lock, schedule, or permanent license. Resources can still change after preflight.|
+|Request ID / Run ID|The client generates the former for use as the `Idempotency-Key`; the latter identifies one run in the subject’s namespace. Neither is an access credential.|
+|Run / Receipt|A Run is the single authoritative record of a write intent. A Receipt is its queryable representation at a point in time, including per-item results, not a second, independently written ledger.|
+|Evidence|A native observation attributable to the action and stable target: a task identifier proves startup, a configuration digest proves a save, and a readback value supports the corresponding completion criterion. The three are not interchangeable.|
+|Artifact / CredentialRef|The former points to ordinary content available for download for a limited time; the latter is a single-use handle generated by a write-only channel. Neither transfers authority.|
 
-### 聚合与一致性边界
+### Aggregates and Consistency Boundaries
 
-聚合根承担一次提交内可以保证的规则。表中“仓储”表示逻辑的读写边界，不要求每行一张表或一个 Go `interface`。
+An aggregate root enforces rules that can be guaranteed in a single commit. “Repository” in the table means a logical read/write boundary, not a requirement for a table or a Go `interface` per row.
 
-|聚合根|实体、值对象与不变量|仓储/现状与目标|
+|Aggregate root|Entities, value objects, and invariants|Repository / current state and target|
 |---|---|---|
-|Token|按记录 ID 辨识的实体；摘要、授权集合、时间为值。签发不复显，撤销不可因重启而失效。|现为 `config.State.Tokens`，本地 `issue/revoke` 更新；不可把明文放回 `state.json`。|
-|PolicySet|全局模式、域覆盖、允许的 argv 是值；每次授权修改推进版本，读同一快照进行交集运算。|与 Token 在本地串行编辑后原子替换 `state.json`；逻辑所有权不同，物理同文件保证一次读到一致版本。|
-|ActionDefinition|稳定 ID 标识实体；输入/输出 schema、Effect、目标规则、能力要求与证据规则为值。未定义完成条件的写入不应发布。|现为 `catalog.Actions` 构建期目录；建议启动时验证唯一性，注入只读注册表，不做可远程修改的目录。|
-|Plan|主体、动作、规范输入摘要、目标集合及各自原生版本、策略版本/指纹、到期时间一经生成即不可改；目标模型还固定所选后端与所依赖的能力版本。|`plans.Store` 按 ID 保存；M1 没有通用 Backend/CapabilitySnapshot 字段。计划过期不删除历史 Run。|
-|Run|按 `(主体, 请求 ID)` 唯一；逐目标结果是 Run 内按目标键辨识的实体，Evidence 为值。重复请求不得生成新运行，状态和各项证据一起提交。|`runs.ID` 对二元组的 JSON 求摘要，`runs.Store` 按 ID 原子替换。回执是读取同一对象的投影。|
-|Artifact|按 ID 管理的实体；owner、action、target、filename、expires 为元数据值。无元数据、已过期或授予不匹配均不可下载。|`artifacts.Store` 先写私有字节再写元数据；两者不是多文件事务，中断可能留孤儿字节。敏感输入另用内存 `vault`，不复用制品库。|
-|CapabilitySnapshot|某次探测的不可变事实集合；区分后端/字段可用性与原生**资源**版本。应比较计划所依赖事实的版本，不因仅轮询时间不同废弃计划。|目标 `capabilities` 提供快照并将绑定写入 Plan；M1 只有局部探测和适配器版本读取。重启后无法证明绑定相同时拒写。|
-|PluginInstallation|本机插件安装实例；版本、构建标识、清单摘要和登记状态为值。只有原生登记与实际程序版本吻合才认定该版本已安装。|以原生插件登记和构建清单为准；不是远程 `software.plugin.*` 动作的 Run，也不是另一套包数据库。CA 集成为待交付。|
+|Token|An entity identified by record ID; the digest, grant set, and times are values. Do not redisplay the secret after issuance; revocation must survive restart.|Currently `config.State.Tokens`, updated locally by `issue/revoke`; never put plaintext back in `state.json`.|
+|PolicySet|The global mode, domain overrides, and allowed argv are values. Every authorization change advances the version; compute the permission intersection from one snapshot.|Edit locally in series with Token records, then atomically replace `state.json`. Logical ownership differs, but sharing a physical file gives each read a consistent version.|
+|ActionDefinition|A stable ID identifies the entity; input/output schemas, Effect, target rules, capability requirements, and evidence rules are values. Do not publish a write with undefined completion criteria.|Currently the `catalog.Actions` build-time catalog; validate uniqueness at startup and inject a read-only registry as proposed, rather than allowing remote edits.|
+|Plan|The subject, action, normalized input digest, target set and each target’s native version, policy version/fingerprint, and expiry are immutable once generated. The target model also pins the selected backend and the versions of capabilities relied on.|`plans.Store` stores plans by ID; M1 has no generic Backend/CapabilitySnapshot fields. Plan expiry does not delete historical Runs.|
+|Run|Unique by `(subject, request ID)`; per-target results are entities identified by target key within the Run, and Evidence is a value. A duplicate request must not create a new run; commit status and per-item evidence together.|`runs.ID` hashes the JSON encoding of the pair; `runs.Store` atomically replaces the record by ID. A receipt is a read projection of the same object.|
+|Artifact|An entity managed by ID; owner, action, target, filename, and expires are metadata values. Deny download if metadata is missing, the artifact has expired, or the grant does not match.|`artifacts.Store` writes private bytes first and metadata second. This is not a multi-file transaction; interruption can orphan bytes. Sensitive inputs use a separate in-memory `vault`, not the artifact store.|
+|CapabilitySnapshot|An immutable set of facts from one probe. Distinguish backend/field availability from native **resource** versions. Compare versions of the facts the plan relies on; a different polling time alone does not invalidate a plan.|In the target design, `capabilities` provides the snapshot and records the binding in the Plan. M1 has only localized probes and adapter version reads. After restart, refuse the write if the binding cannot be proven unchanged.|
+|PluginInstallation|The local plugin installation instance; version, build identifier, manifest digest, and registration status are values. Recognize a version as installed only if native registration matches the actual program version.|The native plugin registration and build manifest are authoritative. This is neither a Run of a remote `software.plugin.*` action nor another package database. CA integration is still to be delivered.|
 
-**领域服务**做判定而不编排 I/O：`Policy.Allowed` 求许可、`Action.Targets` 规范化并去重、`runs.Final` 合并各项结果；目标解析器根据动作要求和快照决定后端，完成条件根据读回证据判定结果。**应用服务**负责顺序与事务边界：本机签发/撤销、发现目录、建立计划、应用写入、回查和受限下载。当前后五项主要在 `internal/server`；应先有用例测试，再从 HTTP handler 提取 `application`。服务接收 `context`、仓储、时钟和后端端口；领域事件在对应提交后才可用于审计。审计写入不能代替 Run 持久化，二者不假设分布式事务。
+**Domain services** make decisions without orchestrating I/O: `Policy.Allowed` determines permission, `Action.Targets` normalizes and deduplicates targets, and `runs.Final` combines per-item results. In the target design, the resolver determines the backend from action requirements and a snapshot; completion criteria determine the outcome from readback evidence. **Application services** own sequencing and transaction boundaries: local issuance/revocation, catalog discovery, plan creation, write application, lookup, and restricted download. The latter five currently live mainly in `internal/server`; establish use-case tests before extracting `application` from HTTP handlers. Services receive `context`, repositories, a clock, and backend ports; domain events become available for audit only after the corresponding commit. An audit write cannot substitute for Run persistence; no distributed transaction between them is assumed.
 
-## 三个交付子系统
+## Three Delivery Subsystems
 
-### CA plugin：谁可以启用网关
+### CA Plugin: Who Can Enable the Gateway
 
-- **发布与安装。** `.plg` 是原生安装清单，Linux amd64 包承载 `unraid-agent`，CA XML 模板供 Apps 发现，SHA-256 清单与版本、提交一起追溯构建；CLI 独立构建，两者发布版本统一 `v0.1.0`。按可信发布清单核对来源和字节摘要，核验目标 OS 后才交给原生管理器。哈希不能单独证明发布者身份。7.4.0 明确拒绝且不启动；7.4.1 及拟支持的每个次版本分别测试。重复安装同一版本不产生第二个服务。
-- **升级、卸载与托管。** 插件而非 HTTP handler 管理进程：升级时停止受理新写入、让已有回执落盘、停止旧实例，再核对新包、配置兼容性和登记，启动唯一实例并核验版本。不能用重启重放在途动作。卸载经原生管理器停止服务、撤下本插件入口和程序，检查不再监听。失败时保留本机诊断/恢复路径，不声称自动回滚。状态目录放置、跨版本迁移、卸载是否保留配置/回执及其清理规则是**开放问题**；未明确前不能默默删账或让两个版本同时写同一目录。
-- **本地管理。** 管理员在本机设置监听、证书、全局/域模式、动作与目标范围；签发 UI 仅一次提供明文，此后只列记录 ID、标签、授权和撤销状态；轮换为签发新 Token、交付、撤销旧 Token。UI 应复用本机配置校验与签发用例，不增加公网管理路由。现状是 `cmd/unraid-agent/token.go` 的离线命令：独占新建 `0600` 文件交付明文，stdout 只有记录 ID；还没有 CA 设置页。
-- **配置与 TLS。** 当前 `--state-dir` 下 `state.json` 存监听地址、证书/私钥**路径**和授权配置；每次请求重读策略，监听和 TLS 在启动时读。本地修改需串行、原子替换。默认仅回环；非回环必须 TLS，最低 TLS 1.2。面向远端用可验证证书，本机保留管理入口以便证书或地址错误时恢复。证书配置/续期的具体 UI 与服务托管脚本形式待定。插件可写本地设置但不代网关派发，不从 CA 获取调用者权限。
+- **Release and installation.** The `.plg` is the native installation manifest, the Linux amd64 package carries `unraid-agent`, the CA XML template enables discovery in Apps, and the SHA-256 manifest, version, and commit make the build traceable. The CLI is built separately; both share release version `v0.1.0`. Check the source and byte digest against a trusted release manifest and verify the target OS before handing off to the native manager. A hash alone cannot authenticate the publisher. Explicitly reject 7.4.0 without starting; test 7.4.1 and each minor version proposed for support individually. Reinstalling the same version must not create a second service.
+- **Upgrade, uninstall, and supervision.** The plugin, not an HTTP handler, manages the process. On upgrade, stop accepting new writes, let existing receipts reach disk, and stop the old instance; then verify the new package, configuration compatibility, and registration, start exactly one instance, and verify its version. Do not replay in-flight actions on restart. On uninstall, use the native manager to stop the service, remove this plugin’s entry points and programs, and verify it no longer listens. Preserve a local diagnostic/recovery path on failure; do not claim automatic rollback. State directory placement, cross-version migration, whether uninstall retains configuration/receipts, and their cleanup rules are **open questions**. Until settled, do not silently delete ledger records or let two versions write the same directory concurrently.
+- **Local administration.** On the NAS, the administrator configures the listener, certificates, global/domain modes, and action and target scopes. The issuance UI presents the plaintext only once; thereafter it lists only record IDs, labels, grants, and revocation status. To rotate, issue a new Token, deliver it, then revoke the old Token. The UI should reuse local configuration validation and issuance use cases, not add public network management routes. The current implementation is the offline command in `cmd/unraid-agent/token.go`: it delivers plaintext by exclusively creating a new `0600` file and prints only the record ID to stdout. There is no CA settings page yet.
+- **Configuration and TLS.** Currently `state.json` under `--state-dir` stores the listener address, certificate/private-key **paths**, and authorization configuration. Policy is reread on each request; listener and TLS settings are read at startup. Serialize local edits and replace the file atomically. Default to loopback only; non-loopback requires TLS, minimum TLS 1.2. Use a verifiable certificate for remote access and retain local administrative access for recovery from a bad certificate or address. The precise certificate configuration/renewal UI and form of the service supervision scripts are undecided. The plugin can write local settings but does not dispatch on behalf of the gateway or obtain caller permissions from CA.
 
-### Gateway：一次写入的责任链
+### Gateway: Chain of Responsibility for a Write
 
-公共前缀 **`/api/v2`**。所有入口（包括发现）先认证。以下是公开表面，不另加令牌管理、恢复重发或凭据读取路径：
+The public prefix is **`/api/v2`**. All entry points, including discovery, authenticate first. The following is the public surface; do not add paths for token management, recovery by resubmission, or credential reads:
 
-|方法和相对路径|返回与边界|
+|Method and relative path|Return value and boundary|
 |---|---|
-|`GET /info`、`/domains`、`/workflows`、`/workflows/{workflow}`、`/openapi.json`|版本与当前主体可见的目录/契约，不是离线全量 schema；在线文档用同一动作定义生成具体路径和 `x-action`。|
-|`POST /workflows/{workflow}/plans`|规范输入、提取所有目标、鉴权与读原生版本，返回短期计划；不产生业务写入。|
-|`POST /workflows/{workflow}/actions/{action}`|读动作直接返回经输出 schema 校验的结果；非读动作须请求键、按定义需要时须 Plan，返回 Receipt。|
-|`GET /runs/{runId}`、`GET /runs/by-request/{requestId}`|返回原主体当前仍有权看到的整笔 Run；不能因知道 ID 而跨主体或跨目标读取。|
-|`POST /artifacts`、`GET /artifacts/{artifactId}`、`POST /credentials`|普通内容返回目标绑定的引用，下载逐次复核；凭据只收不返，只返回一次性引用。|
+|`GET /info`, `/domains`, `/workflows`, `/workflows/{workflow}`, `/openapi.json`|Version and the catalog/contract visible to the current subject, not the full offline schema. The live document uses the same action definitions to generate concrete paths and `x-action`.|
+|`POST /workflows/{workflow}/plans`|Normalize input, extract all targets, authorize, and read native versions; return a short-lived plan. No business write occurs.|
+|`POST /workflows/{workflow}/actions/{action}`|A read action directly returns a result validated against the output schema; a non-read action requires a request key and, when its definition requires one, a Plan, and returns a Receipt.|
+|`GET /runs/{runId}`, `GET /runs/by-request/{requestId}`|Return the entire Run that the original subject is still authorized to see. Knowing an ID must not enable cross-subject or cross-target reads.|
+|`POST /artifacts`, `GET /artifacts/{artifactId}`, `POST /credentials`|Ordinary content yields a target-bound reference; recheck each download. Credentials are accepted but never returned; only a single-use reference is returned.|
 
-以 `docker.lifecycle.stop` 为例，假设同一请求因网络原因到达两次：
+Take `docker.lifecycle.stop` as an example, assuming the same request arrives twice because of a network issue:
 
-1. `server.ServeHTTP` 以 `auth.Authenticate` 验证 Bearer。发现阶段 `policy.Visible` 按授权与效果筛目录；目标态再与已探测能力相交。具体调用**不信任目录或 CLI 的过滤**：校验 schema，提取完整 ID 或去重的目标列表，逐项 `Allowed`。受限 Token 不能用空选择器读全集；exec 另查精确 argv。未获准在副作用前返回。
-2. 预检读取同一完整 ID 的 inspect，保存输入摘要、目标原生版本、主体、策略版本及状态指纹、期限。当前 TTL 默认五分钟，不是固定的公共时限。目标解析器在这一步选择可用且经验证的后端：优先官方 GraphQL，没暴露相应操作才考虑本机 Engine、libvirt 或工具；可选社区采集器只读。将选择与能力绑定持久化，执行时发现变化就要求新计划，**不切换实现去试第二次写入**。M1 使用装配好的适配器，无通用 resolver。
-3. 在单实例派发临界区重读授权。以 `(主体, Idempotency-Key)` 查账：存在且动作、输入摘要相同，返回现有回执（无需仍有效的旧计划）；同键不同动作或输入为 `409`。对首次请求检查 Plan 归属、动作、规范输入、策略版本/指纹、期限、逐目标版本以及目标态能力绑定。当前对解码后的 JSON 输入再编码取摘要；不擅自把不同数组顺序视为等价。过期 `410`，绑定改变 `409`，均零写入。
-4. 首次通过才**持久化 `pending`，成功后才能调用后端**。`disk.Write` 在同目录写临时文件、同步文件、rename、同步目录。M1 用单个 `Server.dispatch` 互斥覆盖校验、派发和记账；只对一个状态目录的单个写进程成立。多目标先全数授权，派发阶段可能部分完成，并非原生事务。不能把批量请求再作为多个整批请求重复提交。
-5. 后端受理后观察同一目标。stop 读到同 ID 的 `exited` 才满足停止条件；restart 还要对比启动时间。丢了应答但有正确读回，仍可成功；HTTP 2xx 但读回缺失，不能成功。按目标更新回执；输出与目录定义不符则不发出伪造结果。认证缺失/无效 `401`，无权 `403`，记录不存在 `404`，输入不合法 `422`，本地账本故障 `500`；原生不可读不能伪装为空数据。目标设计对已授权但未满足能力的直接调用返回 `422 capability_unavailable` 与脱敏原因。
-6. **制品、凭据与审计。** 上传/诊断文件路径由不透明 ID 派生，不信客户端文件名作为本机路径。下载重查 owner、动作、目标和期限。`vault.take` 在锁内校验、删除引用，重启即丢失秘密；需要时重新提供凭据而非重放写入。建议 JSONL 审计按白名单记录主体 ID、动作、目标键、策略版本、请求/运行 ID、判定和证据类型；拒绝与未知也记，但不复制输入、输出流、Authorization、Token 摘要或凭据引用。审计不是现有 Run 的另一种名称；独立审计落盘、轮转及保留期尚待实现/决策。
+1. `server.ServeHTTP` uses `auth.Authenticate` to verify the Bearer token. During discovery, `policy.Visible` filters the catalog by grant and effect; the target design also intersects it with detected capabilities. An actual invocation **does not trust catalog or CLI filtering**: validate the schema, extract the full ID or deduplicated target list, and check `Allowed` for each item. A restricted Token cannot read the entire set with an empty selector; exec also requires an exact argv check. Reject unauthorized requests before any side effect.
+2. Preflight reads the inspect result for the same full ID and stores the input digest, native target version, subject, policy version and state fingerprint, and expiry. The current default TTL is five minutes, not a fixed public time limit. In the target design the resolver selects an available, verified backend here: prefer official GraphQL; consider the local Engine, libvirt, or tools only if the corresponding operation is not exposed. Optional community collectors are read-only. Persist the selection and capability binding; if either changes by execution time, require a new plan. **Do not switch implementations to try a second write.** M1 uses adapters wired at assembly time and has no generic resolver.
+3. Reread authorization inside the single-instance dispatch critical section. Look up `(subject, Idempotency-Key)` in the ledger. If the record exists and the action and input digest match, return the existing receipt (the old plan need not still be valid); the same key with a different action or input returns `409`. For a first request, check Plan ownership, action, normalized input, policy version/fingerprint, expiry, per-target versions, and, in the target design, the capability binding. Currently the digest is computed by re-encoding decoded JSON input; do not assume different array orders are equivalent. Expiry returns `410`; a changed binding returns `409`. Neither performs a write.
+4. Only on the first successful check, **persist `pending`; call the backend only after persistence succeeds**. `disk.Write` writes a temporary file in the same directory, syncs the file, renames it, and syncs the directory. M1 uses a single `Server.dispatch` mutex across validation, dispatch, and bookkeeping; this holds only for one writer process per state directory. Authorize all targets before dispatching a multi-target action. Dispatch may complete partially; it is not a native transaction. Do not resubmit a batch request as multiple repeats of the entire batch.
+5. Once the backend accepts the operation, observe the same target. For stop, only `exited` read back for the same ID satisfies the stop criterion; restart also requires comparing start times. A lost response with a correct readback can still mean success; HTTP 2xx without readback cannot. Update the receipt per target; if output violates the catalog definition, do not emit a fabricated result. Missing/invalid authentication returns `401`, lack of permission `403`, a missing record `404`, invalid input `422`, and a local ledger fault `500`. Do not disguise unreadable native state as empty data. In the target design, an authorized direct call whose capability requirement is unmet returns `422 capability_unavailable` with a sanitized reason.
+6. **Artifacts, credentials, and audit.** Derive upload/diagnostic file paths from opaque IDs; never trust a client filename as a local path. On download, recheck owner, action, target, and expiry. `vault.take` validates and deletes the reference under a lock. Secrets are lost on restart; supply credentials again if needed rather than replaying the write. The proposed JSONL audit allowlist includes subject ID, action, target key, policy version, request/run ID, decision, and evidence type. Record denials and unknowns too, but never copy inputs, output streams, Authorization, Token digests, or credential references. Audit is not another name for the existing Run; separate audit persistence, rotation, and retention still need implementation or decisions.
 
-### CLI：输出是脚本契约，不是业务裁决
+### CLI: Output Is a Script Contract, Not a Business Verdict
 
-现状命令树为 `info | domains | workflows | workflow describe | plan | call | run lookup | artifact get | version`。`plan/call` 从在线 OpenAPI 取 `x-action`，不按子命令名称猜测副作用。下例用 M1 可运行的语法；`target.json` 含已经授权的完整容器 ID。SPEC 示例中的 `call docker.lifecycle.stop --input-file ...` 是另一种拼写，尚非现有解析器入口；两种拼写的收敛须单独对齐，不由架构文档暗改契约。
+The current command tree is `info | domains | workflows | workflow describe | plan | call | run lookup | artifact get | version`. `plan/call` takes `x-action` from live OpenAPI rather than guessing side effects from a subcommand name. The example below uses syntax that works in M1; `target.json` contains an already authorized full container ID. The SPEC example `call docker.lifecycle.stop --input-file ...` is another spelling, not yet accepted by the current parser. Reconciling the two spellings requires a separate agreement; the architecture document does not silently change the contract.
 
 ```sh
 u() { unraid-cli --server "$AGENT_HTTPS_URL" --token-file "$TOKEN_FILE" "$@"; }
 u workflow describe docker.lifecycle
 u call docker.lifecycle --action stop --input @target.json --apply 2>call.stderr
-# 即使连接中断，也用 stderr 中已打印的请求 UUID 查询，不要再执行 call。
+# Even after a disconnect, look up the request UUID already printed to stderr; do not call again.
 u run lookup "$REQUEST_ID"
 ```
 
-- 非读动作没有 `--apply`，拒绝且不提交写请求。带 `--apply` 时 CLI 先把随机 UUID 打到 stderr，再自动预检（或复用 `--plan`），将 UUID 放在执行请求的 `Idempotency-Key`。预检失败也可能已有 UUID，**打印 ID 不是已派发证据**。`run lookup` 先按运行 ID，404 再按请求 ID；复查须用原主体且仍有目标权限。不要为了解决 `unknown` 生成新 UUID。
-- stdout：成功取得的发现/动作/回执为 JSON；`version` 是文本，`artifact get ID --out PATH` 写文件，不把二进制混入 stdout。stderr：请求 UUID 单独一行，错误诊断另行；失败时不要把整个 stderr 当成 ID。退出码描述**CLI 交换结果**：现状 `0` 正常取回，`2` 用法/本地校验或 HTTP 401/403/422，`3` 连接、协议及其余服务错误（含 409）；SPEC 未规定数值，稳定化需契约测试。即使退出 `0` 也须检查 `status/results`，不能把 `partial` 当成全成功。
-- 生产连接只用 HTTPS、校验证书链与主机名，拒绝重定向携带 Token；Token 文件仅所有者可读，不经 URL、shell 历史或 stdout。M1 兼容 `--token`、`http` 和 `--insecure`，后两者只宜回环/合成测试，不能当生产信任模型。使用受信任根；专用 CA 文件选项是否提供是开放问题。CLI 不持有官方 Key、NAS 私钥或本地管理员身份。
+- Without `--apply`, reject a non-read action and submit no write request. With `--apply`, the CLI first prints a random UUID to stderr, then automatically runs preflight (or reuses `--plan`) and puts the UUID in the execution request’s `Idempotency-Key`. A UUID may already exist even if preflight fails; **printing an ID is not evidence of dispatch**. `run lookup` tries the run ID first, then the request ID on 404. Lookup requires the original subject and continuing permission on the targets. Do not generate a new UUID to resolve `unknown`.
+- stdout: successfully retrieved discovery data, action results, and receipts are JSON; `version` is text, and `artifact get ID --out PATH` writes a file without mixing binary data into stdout. stderr: the request UUID occupies its own line; error diagnostics use separate lines. On failure do not treat all of stderr as an ID. Exit codes describe the **outcome of the CLI exchange**: currently `0` means normal retrieval, `2` usage/local validation or HTTP 401/403/422, and `3` connection, protocol, or other service errors (including 409). The SPEC does not prescribe numeric values; stabilizing them requires contract tests. Even on exit `0`, inspect `status/results`; `partial` is not complete success.
+- In production, connect only over HTTPS, verify the certificate chain and hostname, and refuse to carry the Token across redirects. Only the owner may read the Token file; do not pass the Token through URLs, shell history, or stdout. M1 supports `--token`, `http`, and `--insecure`; the latter two are suitable only for loopback/synthetic tests, not as a production trust model. Use trusted roots; a dedicated CA file option is an open question. The CLI has no official Key, NAS private key, or local administrator identity.
 
-## 失败语义与可恢复性
+## Failure Semantics and Recoverability
 
-|回执状态|判定的最低证据|调用者应如何处理|
+|Receipt status|Minimum evidence for the decision|What the caller should do|
 |---|---|---|
-|`pending`|首次回执持久化时尚未派发；读到旧 `pending` 只证明这份记录存在，不能证明此刻仍未派发。|按原 ID 查，不补发。恢复时核实可能落在“已调用、未写下一状态”的窗口。|
-|`running`|同一原生任务已确认启动且可继续观察；受理不证明完成。|按同一运行/任务标识观察，跨重启动作还需关联启动标识。|
-|`succeeded`|全部目标满足动作完成条件：例如同 ID 已停止，或重启后实际 OS 版本吻合。|保留逐项目标和读回证据。保存配置、服务监听、客户端可达分开记录。|
-|`failed`|有证据确认未完成且无成功项、无未决项，例如原生端明确没有应用，或有可信的失败终态。|修正原因；新的写意图需要重新授权/计划，不能改写旧账。|
-|`partial`|本批至少一个目标已证实成功，其他目标失败或未知。|列出每项目标和证据；不要重试整批，也不假设可回滚。|
-|`unknown`|无已证实成功且至少一项目标证据不足；例如发送后断线、重启找不到可关联的原生结果。|保留原回执；只能用可靠新证据澄清，不自动重发。无从区分时宁可维持未知。|
+|`pending`|Dispatch has not yet occurred when the first receipt is persisted. Reading an old `pending` proves only that the record exists, not that dispatch still has not occurred.|Look up the original ID; do not resubmit. During recovery, check for the window between invocation and persistence of the next state.|
+|`running`|The same native task is confirmed started and can still be observed; acceptance does not prove completion.|Observe using the same run/task identifier. Actions spanning a reboot must also correlate the boot identifier.|
+|`succeeded`|All targets satisfy the action’s completion criteria: for example, the same ID has stopped, or the actual OS version matches after reboot.|Keep each target and its readback evidence. Record configuration saved, service listening, and client reachability separately.|
+|`failed`|Evidence confirms non-completion, with no successful or unresolved items: for example, the native system explicitly did not apply the operation, or there is a trustworthy terminal failure state.|Correct the cause. A new write intent requires fresh authorization/planning; do not rewrite the old ledger entry.|
+|`partial`|At least one target in the batch is confirmed successful; other targets failed or are unknown.|List each target and its evidence. Do not retry the entire batch or assume rollback is possible.|
+|`unknown`|No target is confirmed successful and at least one lacks sufficient evidence: for example, disconnection after sending, or no correlatable native result after restart.|Keep the original receipt; clarify only with reliable new evidence. Do not automatically resubmit. If the outcomes cannot be distinguished, leave the status unknown.|
 
-**故障切面。** 初始回执无法可靠提交：不派发；派发后终态保存失败：告知查询原 ID，最后一份可读回执可能滞后。仅连接中断就取消客户端等待，不能取消已生效的外部事实。恢复用例应先读 Run；有原生任务 ID 就只观察原任务，有动作专属的关联证据就更新同一 Run，其余保留已知目标结果并标记未决。不能把后来被第三方改成目标值的资源，未经关联就当作本次执行成功。回执保留/淘汰与幂等窗口必须一起决定：删账后仍可重用旧键会破坏至多一次约束，SPEC 未定时限。
+**Failure scenarios.** If the initial receipt cannot be reliably committed, do not dispatch. If saving the terminal state fails after dispatch, tell the caller to query the original ID; the last readable receipt may lag. A disconnect alone cancels the client’s wait, not an external effect that has already occurred. Recovery should first read the Run. If there is a native task ID, observe only the original task; if there is action-specific correlating evidence, update the same Run. Otherwise retain known target results and mark the rest unresolved. If a third party later sets a resource to the desired value, do not count it as success for this execution without correlation. Decide receipt retention/eviction and the idempotency window together: allowing an old key to be reused after deleting the record breaks the at-most-once constraint. The SPEC sets no time limit.
 
-**现状与缺口。** `dispatch_test.go` 已覆盖同键并发、冲突输入、重启查询与部分成功；`recovery_test.go` 在后端应答前从同一目录读到 `pending`，重试未触发第二次写入。这不等于有启动扫描与原生任务观察器，孤立的 `pending/running` 仍可能原样保留。`executeDomain` 对非空 `Reference` 统一标成功；有的引用是已核实配置的摘要，有的仅是维护任务号或通知受理号，后者须补观察才能宣称业务完成。只写凭据生成引用也不是 NAS 已更新口令的证据。跨重启、外部同意/实际投递和网络客户端可达须分别测试。exec 回执应区别退出码、超时、截断；未观察到退出则省略退出码，不能从超时推断“命令没有产生效果”。
+**Current state and gaps.** `dispatch_test.go` covers same-key concurrency, conflicting inputs, lookup after restart, and partial success. `recovery_test.go` reads `pending` from the same directory before the backend responds, and a retry does not trigger a second write. This does not establish a startup scanner or native task observer; orphaned `pending/running` records may remain unchanged. `executeDomain` uniformly marks a nonempty `Reference` as success. Some references are verified configuration digests; others are merely maintenance task numbers or notification acceptance numbers. The latter need further observation before claiming business completion. A reference generated for a write-only credential likewise does not prove the NAS updated a password. Test outcomes across reboots, external consent/actual delivery, and network client reachability separately. Exec receipts should distinguish exit code, timeout, and truncation. Omit the exit code if exit was not observed; a timeout does not imply that the command had no effect.
 
-## 建议的包布局
+## Proposed Package Layout
 
-这是单模块内的职责调整，不是迁出九个仓库。无星号为已有包（职责可逐步收窄），`*` 为建议新增。`cmd` 只做装配与退出；CA 清单、模板和服务脚本是发布材料，不是第三个 Go `main`。先拆执行用例，再迁适配器，保持原线协议和幂等键不变。
+This redistributes responsibilities within one module; it is not a migration into nine repositories. Unstarred packages already exist (their responsibilities can be narrowed gradually); `*` marks proposed additions. `cmd` handles only wiring and exit. CA manifests, templates, and service scripts are release materials, not a third Go `main`. Extract execution use cases first, then migrate adapters, preserving the wire protocol and idempotency keys.
 
 ```text
 cmd/
-  unraid-agent/       装配 NAS 端依赖，提供监听和本机 token 子命令。
-  unraid-cli/         注入 argv、stdout/stderr，把返回码交给操作系统。
+  unraid-agent/       Wire NAS-side dependencies; provide the listener and local token subcommands.
+  unraid-cli/         Inject argv and stdout/stderr; pass the return code to the operating system.
 internal/
-  cli/                发现动作、确认写入、通过 HTTP 调用并呈现回执。
-  server/             认证入口、方法路由及 DTO/HTTP 错误映射。
-  application/ *      编排预检、执行、回查和下载，在使用处声明所需端口。
-  auth/               校验 Bearer 并建立主体，不裁决资源权限。
-  policy/             计算策略交集与命令许可，不读写 HTTP。
-  config/             验证、装载与原子更新本机设置和授权快照。
-  catalog/            定义动作/目标/schema，派生工作流、校验与 OpenAPI。
-  plans/              定义不可变计划及文件仓储，检查预检绑定。
-  runs/               唯一运行键、逐项证据、状态归并和持久回执仓储。
-  artifacts/          拥有普通文件及其可授权下载的元数据。
-  credentials/ *      接收从 server 抽出的易失 vault，提供限域一次性消费。
-  capabilities/ *     将探测事实构成快照，按要求解析并校验固定后端。
-  adapters/           实现原生 Engine、OS/工具与 libvirt 翻译，提供测试替身。
-  backends/graphql/ * 维护按 schema 版本的查询、响应翻译与合成契约样本。
-  disk/               私有文件的安全建档、同步和原子替换，不做业务裁决。
+  cli/                Discover actions, confirm writes, call over HTTP, and present receipts.
+  server/             Authenticate at entry, route methods, and map DTOs/HTTP errors.
+  application/ *      Orchestrate preflight, execution, lookup, and download; declare ports where used.
+  auth/               Verify the Bearer token and establish the subject, without deciding resource permissions.
+  policy/             Compute policy intersections and command permissions; do not read or write HTTP.
+  config/             Validate, load, and atomically update local settings and authorization snapshots.
+  catalog/            Define actions/targets/schemas; derive workflows, validation, and OpenAPI.
+  plans/              Define immutable plans and their file repository; check preflight bindings.
+  runs/               Own unique run keys, per-item evidence, status aggregation, and the durable receipt store.
+  artifacts/          Own ordinary files and the metadata used to authorize their download.
+  credentials/ *      House the volatile vault extracted from server; provide scoped, single-use consumption.
+  capabilities/ *     Snapshot probe facts; resolve and validate the pinned backend against requirements.
+  adapters/           Translate native Engine, OS/tool, and libvirt operations; provide test doubles.
+  backends/graphql/ * Maintain queries, response translations, and synthetic contract samples by schema version.
+  disk/               Safely create, sync, and atomically replace private files; make no business decisions.
 ```
 
-目标依赖为 `server → application → 领域规则/消费方端口`，具体适配器由 `cmd/unraid-agent` 注入。`policy` 不知道 HTTP 状态码，`runs` 不知道 GraphQL 字段，CLI 只复用动作的公开描述，不导入 `server` 或 NAS 适配器。包图将若干已有包并列显示以便阅读，并非要求合包。当前 `Server` 内嵌 `Adapters`、直接持有文件 Store 并执行部分领域逻辑；这是抽取的起点，不是推荐复制的 handler 模式。
+The intended dependency direction is `server → application → domain rules/consumer ports`; `cmd/unraid-agent` injects concrete adapters. `policy` knows nothing of HTTP status codes, and `runs` knows nothing of GraphQL fields. The CLI reuses only public action descriptions; it does not import `server` or NAS adapters. The package diagram shows several existing packages side by side for readability, not to require merging them. Currently `Server` embeds `Adapters`, holds file Stores directly, and executes some domain logic. This is the starting point for extraction, not a handler pattern to copy.
 
-### Go 1.27 工程约束（逐项落实）
+### Go 1.27 Engineering Constraints (Apply Individually)
 
-|落点|规则及其对契约的影响|
+|Where|Rule and its impact on the contract|
 |---|---|
-|`go.mod`、`cmd/*`、构建|模块 `go 1.27` 是最低语言/工具链要求，不等于锁定补丁版本；目前没有 `toolchain` 行。Makefile 用 `GOTOOLCHAIN=local`、`GOPROXY=off`；发布构建环境固定并记录已验证的 1.27.x、提交与摘要，`-trimpath` 构建，不让 NAS 下载工具链。若以后加 `toolchain` 只作建议选择，不降低最低要求。|
-|`cmd/unraid-agent` → `application/server`|建议注入 `*slog.Logger`，以 JSON handler 输出稳定键值和关联 ID；在调用点筛准字段，不靠写盘后正则抹密，不让客户端看到底层错误或日志承载 Receipt。|
-|`server`、`adapters`、`cli`|`errors.Is` 辨识 `os.ErrNotExist`、`ErrNotApplied`、超时等原因，`errors.As` 捕获类型化协议错误/`exec.ExitError`；内部可 `%w` 保因，边界翻译为稳定 code。禁止比对 JSON 解码错误文本。|
-|`server` → `application` → `adapters`|`context.Context` 首参传播取消与 deadline；读请求跟随客户端，初始回执后现用 `context.WithoutCancel` 防止断线截断取证，建议再加服务端有界 deadline 和停机信号，不产生无期限后台工作。Context 中的批准目标不替代执行前授权。|
-|`server`|沿用 Go 1.22+ `http.ServeMux` 方法模式如 `GET /api/v2/runs/{id}`、`r.PathValue("id")`；测试转义路径、固定段优先级、方法拒绝及认证顺序，不另引路由框架。|
-|`adapters`、`application`|`List[T]` 共享列表形状有实际收益；不要做 `Repository[T]`、万能 `Call[T]` 或把异构证据硬塞成同一接口。1.27 即便支持泛型方法，接口方法仍不能自带类型参数。消费方只要 `Inspect/Change` 就不要引入整个域管理器。|
-|`catalog`、`policy`、`capabilities`|`slices.Contains/Equal/Sort` 比较精确授权、产生稳定排序；`maps.Keys` 配合排序生成可重复投影。`maps.Clone` 是浅拷贝，有嵌套集合的快照还须复制子值。不要泄漏可变全局 `catalog.Actions`；构造时注入只读目录、时钟、存储、客户端。|
-|`adapters/exec.go`、`server` 测试|用 `min` 裁切剩余输出容量、`max` 守住非负边界；安全上限超限应拒绝，不是悄悄放宽请求。用 `for range 2` 表达两次并发重试，不用旧式循环变量捕获补丁。|
-|`plans/runs`、`catalog`|用 `json:",omitzero"` 表达**契约允许缺席**的零时间等可选值；对合法的退出码 `0` 保留 `*int` 区分“成功退出”和“未观察到退出”。不为追新改动线格式；采用 1.27 的 `encoding/json/v2` 前回放重复键、非法 UTF-8、空集合与输入摘要样本，防止相同请求被误判为冲突。|
-|`runs`、`credentials`、`capabilities`|互斥锁保护“查旧账→首笔提交”和一次性 `take`；单写者约束跨进程需由服务托管保证，普通 Mutex/原子变量不是文件事务。快照适合不可变发布、读多再考虑 `RWMutex`；channel 用于取消/观察协调，不作为持久队列。先测长动作阻塞，再考虑按键锁，同时保留共享目标冲突校验。|
-|`policy`、`catalog`、`server`、`adapters`|表驱动测试覆盖效果×模式×目标、过期/撤销、事务窗口、证据归并；fuzz schema/目标解析、共享根路径、输入规范化与文件元数据，断言不 panic、不越权、不意外派发。`httptest` TLS、假时钟/`t.Context()`、合成原生服务与 `go test -race` 验证并发；文件访问优先 `os.OpenRoot` 等受根约束操作。新测试建议不等于已有 fuzz 或真机证据。|
+|`go.mod`, `cmd/*`, build|The module’s `go 1.27` is the minimum language/toolchain requirement, not a pinned patch version; there is currently no `toolchain` line. The Makefile uses `GOTOOLCHAIN=local` and `GOPROXY=off`. Pin and record the verified 1.27.x version, commit, and digest for release builds; build with `-trimpath` and do not make the NAS download a toolchain. If added later, `toolchain` is only a suggested selection and does not lower the minimum requirement.|
+|`cmd/unraid-agent` → `application/server`|Inject `*slog.Logger` as proposed, with a JSON handler emitting stable key/value pairs and correlation IDs. Select permitted fields at the call site; do not rely on regex redaction after writing, expose underlying errors to clients, or use logs to carry a Receipt.|
+|`server`, `adapters`, `cli`|Use `errors.Is` for causes such as `os.ErrNotExist`, `ErrNotApplied`, and timeouts, and `errors.As` for typed protocol errors/`exec.ExitError`. Internally `%w` may preserve the cause; translate it to a stable code at the boundary. Never compare JSON decoding error text.|
+|`server` → `application` → `adapters`|Pass `context.Context` first to propagate cancellation and deadlines. Reads follow the client; after the initial receipt the current implementation uses `context.WithoutCancel` so disconnects do not interrupt evidence collection. Add a bounded server-side deadline and shutdown signal as proposed; do not create indefinite background work. Approved targets in Context do not replace pre-execution authorization.|
+|`server`|Keep Go 1.22+ `http.ServeMux` method patterns such as `GET /api/v2/runs/{id}` and `r.PathValue("id")`. Test escaped paths, literal-segment precedence, method rejection, and authentication order; do not introduce a routing framework.|
+|`adapters`, `application`|`List[T]` offers real value by sharing a list shape. Avoid `Repository[T]`, a universal `Call[T]`, or forcing heterogeneous evidence into one interface. Even with generic method support in 1.27, interface methods still cannot have their own type parameters. If a consumer needs only `Inspect/Change`, do not introduce an entire domain manager.|
+|`catalog`, `policy`, `capabilities`|Use `slices.Contains/Equal/Sort` for exact grant comparisons and stable ordering; sort `maps.Keys` to generate reproducible projections. `maps.Clone` is shallow: snapshots with nested collections must also copy child values. Do not expose mutable global `catalog.Actions`; inject the read-only catalog, clock, storage, and clients at construction.|
+|`adapters/exec.go`, `server` tests|Use `min` to cap remaining output capacity and `max` to keep bounds nonnegative. Reject requests exceeding safety limits rather than silently relaxing them. Express two concurrent retries with `for range 2`, without legacy loop-variable capture workarounds.|
+|`plans/runs`, `catalog`|Use `json:",omitzero"` for optional values such as zero times **that the contract allows to be absent**. Retain `*int` for a valid exit code of `0` to distinguish successful exit from no observed exit. Do not change the wire format for novelty. Before adopting 1.27’s `encoding/json/v2`, replay samples with duplicate keys, invalid UTF-8, empty collections, and input digests so identical requests are not misclassified as conflicts.|
+|`runs`, `credentials`, `capabilities`|Use a mutex to protect “check the ledger → commit the first record” and the single-use `take`. Service supervision must enforce one writer across processes; ordinary mutexes/atomic variables are not file transactions. Publish immutable snapshots; consider `RWMutex` for read-heavy access. Use channels to coordinate cancellation/observation, not as durable queues. Measure blocking from long actions before considering per-key locks, and retain conflict checks for shared targets.|
+|`policy`, `catalog`, `server`, `adapters`|Table-driven tests cover effect × mode × target, expiry/revocation, transaction windows, and evidence aggregation. Fuzz schema/target parsing, share-root paths, input normalization, and file metadata; assert no panics, unauthorized access, or unintended dispatch. Verify concurrency with `httptest` TLS, fake clocks/`t.Context()`, synthetic native services, and `go test -race`. Prefer root-confined file operations such as `os.OpenRoot`. Proposed tests are not evidence of existing fuzz coverage or real-machine verification.|
 
-### JetBrains Modern Go Guidelines v0.1.1 对照（Go 1.27）
+### JetBrains Modern Go Guidelines v0.1.1 Cross-Reference (Go 1.27)
 
-以 `github.com/JetBrains/go-modern-guidelines@v0.1.1` 的 `list --go-version 1.27` 为准，逐条决定采用或拒绝；CI 增加 `go fix`/`modernize` 检查，防止回退。
+Use `list --go-version 1.27` from `github.com/JetBrains/go-modern-guidelines@v0.1.1` as the reference and decide on adoption or rejection individually. Add `go fix`/`modernize` checks to CI to prevent regression.
 
-|Guideline|决策|
+|Guideline|Decision|
 |---|---|
-|`errors_as_type`|采用：`errors.AsType[T](err)` 替代 `var e *T; errors.As`，减少临时变量与类型断言错误。|
-|`sync_waitgroup_go`|采用：需要等待的 goroutine 用 `wg.Go`，避免 `Add(1)`/`Done()` 失配。|
-|`testing_t_context`、`testing_b_loop`|采用：测试与基准分别用 `t.Context()`、`b.Loop()`。|
-|`json_v2`|**新代码采用，线格式冻结**：先用 fixture 回放重复键、非法 UTF-8、空集合；未迁移前不得改变 `/api/v2` 的编码行为。|
-|`json_omitzero`|采用：可选零值字段用 `omitzero`；`*int` 退出码等“零值有意义”的字段保持指针。|
-|`generic_methods`|**克制采用**：仅当操作天然属于类型（如 `Store[T].Get`）时用泛型方法；领域端口仍用最小接口，不为泛型而泛型。|
-|`promoted_field_literals`、`new_expression`|采用：构造可读性更好；`new(T)` 只用于确实需要指针的字段/参数。|
-|`stdlib_uuid`|**评估**：内部关联 ID 可用 `uuid` 标准库；Token/请求 ID 仍要求不可猜测，继续 `crypto/rand`，不因 UUID 方便而降熵。|
-|`strings_cut_last`、`strings_cut_prefix_suffix`、`strings_split_seq`|采用：替换 `LastIndex`+切片、`HasPrefix`+`TrimPrefix` 双调用与 `Split` 分配。|
-|`maps_keys_values_iter`、`slices_collect`、`slices_sorted`|采用：投影/排序用迭代器组合，保证稳定输出。|
-|`cmp_or`、`reflect_type_for`、`clear`|采用：回退链、类型反射与清空 map 的可读写法。|
-|`context_timeout_deadline_cause`、`context_cancel_cause`|采用：超时/取消要能被调用方归因；回执中保留稳定 cause code。|
-|`atomic_types`|采用：`atomic.Bool/Int64/Pointer[T]`，禁止无类型原子函数。|
-|`time_tick_gc`|**不采用于常驻服务**：长期运行仍显式 `Stop`，避免测试与停机路径依赖 GC 回收。|
-|`url_clone`|采用：复制 URL/Values 用 `Clone`，避免共享底层 map。|
+|`errors_as_type`|Adopt: replace `var e *T; errors.As` with `errors.AsType[T](err)` to reduce temporary variables and type assertion errors.|
+|`sync_waitgroup_go`|Adopt: use `wg.Go` for goroutines that must be waited on, avoiding mismatched `Add(1)`/`Done()`.|
+|`testing_t_context`, `testing_b_loop`|Adopt: use `t.Context()` in tests and `b.Loop()` in benchmarks.|
+|`json_v2`|**Adopt for new code; freeze the wire format**: first replay fixtures with duplicate keys, invalid UTF-8, and empty collections. Do not change `/api/v2` encoding behavior before migration.|
+|`json_omitzero`|Adopt: use `omitzero` for optional zero-valued fields; retain pointers for fields where zero is meaningful, such as a `*int` exit code.|
+|`generic_methods`|**Adopt sparingly**: use generic methods only when the operation naturally belongs to the type (e.g., `Store[T].Get`). Keep domain ports as minimal interfaces; do not use generics for their own sake.|
+|`promoted_field_literals`, `new_expression`|Adopt: improve constructor readability; use `new(T)` only for fields/arguments that actually need a pointer.|
+|`stdlib_uuid`|**Evaluate**: internal correlation IDs could use the `uuid` standard library. Tokens/request IDs must still be unpredictable; keep `crypto/rand` and do not sacrifice entropy for UUID convenience.|
+|`strings_cut_last`, `strings_cut_prefix_suffix`, `strings_split_seq`|Adopt: replace `LastIndex` plus slicing, paired `HasPrefix`+`TrimPrefix` calls, and `Split` allocations.|
+|`maps_keys_values_iter`, `slices_collect`, `slices_sorted`|Adopt: compose iterators for projection/sorting to ensure stable output.|
+|`cmp_or`, `reflect_type_for`, `clear`|Adopt: readable fallback chains, type reflection, and map clearing.|
+|`context_timeout_deadline_cause`, `context_cancel_cause`|Adopt: callers must be able to attribute timeouts/cancellations; keep a stable cause code in the receipt.|
+|`atomic_types`|Adopt: use `atomic.Bool/Int64/Pointer[T]`; prohibit untyped atomic functions.|
+|`time_tick_gc`|**Do not adopt for resident services**: still call `Stop` explicitly in long-running services so tests and shutdown paths do not depend on GC reclamation.|
+|`url_clone`|Adopt: use `Clone` for URL/Values copies to avoid sharing the underlying map.|
 
-## 安全模型与威胁清单
+## Security Model and Threat Inventory
 
-**信任根在 NAS 本机管理员和可信发布材料。** 网关既持有敏感的本机访问能力，又替受限主体做决定，故“知道某条路由”“知道某个 ID”“能看到本机工具”都不是许可。Token 由 `crypto/rand` 生成 32 字节随机值，持久化 SHA-256 摘要、常量时间比较；这是校验高熵 Token，不是用快速哈希存用户口令。`actions/targets = nil` 在现有模型表示不限制，空数组则全部拒绝；本机 UI 必须把二者区别呈现，不把空选框误存成无限制。
+**Trust is rooted in the local NAS administrator and trusted release materials.** The gateway both holds sensitive local access capabilities and makes decisions for restricted subjects. Knowing a route, knowing an ID, or seeing a local tool therefore grants no permission. Generate a 32-byte random Token with `crypto/rand`, persist its SHA-256 digest, and compare in constant time. This validates a high-entropy Token; it is not fast hashing for user password storage. In the current model `actions/targets = nil` means unrestricted, while an empty array denies all. The local UI must distinguish them and must not save an empty selection as unrestricted.
 
-|威胁/失效方式|防线与应保留的测试证据|
+|Threat/failure mode|Defenses and test evidence to retain|
 |---|---|
-|旁路 CLI、过期授权、同主体越界或跨主体猜 ID|服务端每次认证；计划/执行、回查、下载复核动作和所有目标；A1/A2 对照过滤前后目录、撤销后旧引用不可用、未授权后端调用数为零。|
-|抢占/重放请求、预检后替换磁盘或容器|稳定标识与版本绑定、请求键命名空间、原子回执和单写者；A3 竞争下只派发一次，策略变化或目标漂移不能写。网关锁不锁住 WebUI 或其他本机写者，适配器须尽可能在原生变更处再核对版本；不能验证的高风险动作不开放。|
-|宿主权限扩大、命令或文件输入越界|宿主与容器分别授权，命令用精确 argv allowlist，不经 shell，限制身份、时间和两路输出。共享根内解析且防符号链接逃逸；系统插件只认本机批准的来源与摘要。未授权断言零启动，不能把模拟器的宽松能力带入生产。|
-|凭据、诊断包、命令输出或审计泄露|私有目录和文件、只写凭据与限时制品；回执仅保留契约允许且不含秘密的证据。对可能输出秘密的命令不予批准；日志白名单避免复制输出，A9 对源码外的归档成员、元数据、二进制内嵌路径也作扫描。|
-|传输冒充、官方权限过大、供应链替换|远端验证 TLS，不重定向 Token；另行配置的受限官方 Key 仅在 NAS 使用。安装前检查来源和摘要，安装后读回登记。无有效证书/能力则拒绝远端写，而非降到明文或管理员 Key。|
-|断电、状态盘写满、两实例竞争、日志不可用|初始回执保存失败零派发，原子替换与目录同步，单进程独占，恢复时只观察；演练写后读回失败。账本完整性依赖私有状态目录与文件系统语义，不能抗本机 root 篡改；审计与制品的配额、留存和故障策略是开放问题。|
+|Bypassing the CLI, stale grants, a subject exceeding its scope, or guessing IDs across subjects|Authenticate every request on the server. Recheck the action and all targets for planning/execution, lookup, and download. A1/A2 compare the catalog before and after filtering, show that old references are unusable after revocation, and verify zero unauthorized backend calls.|
+|Racing/replaying requests, replacing disks or containers after preflight|Bind stable identifiers and versions, namespace request keys, persist receipts atomically, and enforce a single writer. A3 dispatches only once under contention; policy change or target drift prevents a write. The gateway lock does not lock out the WebUI or other local writers. Adapters should recheck versions at the point of native mutation wherever possible; do not expose high-risk actions that cannot be verified.|
+|Host privilege expansion or commands/file inputs exceeding scope|Authorize host and container separately. Use an exact argv allowlist, no shell, and restrict identity, time, and both output streams. Resolve within the share root and prevent symlink escape; accept only locally approved sources and digests for system plugins. Assert zero starts without authorization; do not carry permissive simulator capabilities into production.|
+|Leaks from credentials, diagnostic bundles, command output, or audit|Use private directories and files, write-only credentials, and time-limited artifacts. Keep only contract-permitted, secret-free evidence in receipts. Do not approve commands that might output secrets. Allowlist log fields to avoid copying output; A9 scans not only source but also archive members, metadata, and paths embedded in binaries.|
+|Transport impersonation, excessive official privileges, supply-chain substitution|Verify TLS for remote connections; do not redirect Tokens. Use the separately configured restricted official Key only on the NAS. Check source and digest before installation and read back registration afterward. Without a valid certificate or capability, refuse remote writes rather than falling back to plaintext or an administrator Key.|
+|Power loss, full state disk, competing instances, unavailable logs|Zero dispatch if initial receipt persistence fails; use atomic replacement, directory sync, single-process exclusivity, and observation-only recovery. Exercise readback failure after a write. Ledger integrity depends on a private state directory and filesystem semantics; it cannot withstand tampering by local root. Quotas, retention, and failure policies for audit and artifacts are open questions.|
 
-## Unraid 8 演进：按能力而非版本号放行
+## Evolution to Unraid 8: Gate by Capability, Not Version Number
 
-1. **探测与选择。** 按动作声明所需 schema 字段/版本、目标类型、原生工具、路径与取证能力。启动/预检探测 `/graphql` 与实际字段、Engine、libvirt、`mdcmd`、`smartctl`、`upsc` 等；存在二进制不代表该写动作被验证。目录只公布“许可 ∩ 能力”，`/info`、操作的 `x-unraid-capabilities` 是原架构提出的能力说明，尚非 M1 事实。设备缺失给原因而非空成功。
-2. **版本化契约。** 产品版本、插件 HTTP `/api/v2`、OpenAPI 3.0.3、OS/WebUI 标签和官方 schema 五者分开。GraphQL 查询和合成 fixture 按实际验证的 schema 分目录；逐动作列适用/移除版本与替代动作。兼容矩阵要能回放 7.4.x 和拟支持标签；8 不是编译通过就“已支持”。
-3. **只读降级。** 官方接口不足时只在预检选经验证的本机实现；环境变化时隐藏不能保证的写动作，仍提供有证据的读操作；连读也不能核实就明确不可用。执行期拒绝已失效快照，不在鉴权失败或未知结果后改走其他通道。
-4. **禁止写引导区。** 网关不直接修改 syslinux/EFI、引导扇区或许可文件。区分原生插件管理器管理的 `/boot/config/plugins` 等配置与引导程序；不得把“支持升级/备份”解释为任意写 `/boot`。涉及 OS 升级或需重启生效的设置，通过已验证的原生机制，记录启动标识并在重启后核实。缺少安全路径时不开放写。
+1. **Probe and select.** Declare each action’s required schema fields/versions, target types, native tools, paths, and evidence capabilities. At startup/preflight probe `/graphql` and its actual fields, Engine, libvirt, `mdcmd`, `smartctl`, `upsc`, etc. The presence of a binary does not mean its write action has been verified. The catalog publishes only “permission ∩ capability.” Capability descriptions in `/info` and the operation’s `x-unraid-capabilities` were proposed in the original architecture; they are not M1 facts. Give a reason for a missing device rather than an empty success.
+2. **Version the contracts.** Distinguish five things: product version, plugin HTTP `/api/v2`, OpenAPI 3.0.3, OS/WebUI tag, and official schema. Organize GraphQL queries and synthetic fixtures in directories by the schema actually verified; list applicable/removal versions and replacements per action. The compatibility matrix must support replay for 7.4.x and proposed tags; compiling for 8 does not establish support.
+3. **Degrade to read-only.** Where the official interface is insufficient, select a verified local implementation only at preflight. If the environment changes, hide writes that cannot be guaranteed while retaining reads backed by evidence. If even a read cannot be verified, report it as unavailable. Reject invalidated snapshots at execution; do not switch channels after an authorization failure or unknown result.
+4. **Prohibit writes to the boot area.** The gateway does not directly modify syslinux/EFI, boot sectors, or license files. Distinguish configuration such as `/boot/config/plugins`, managed by the native plugin manager, from the bootloader. Support for upgrade/backup is not permission to write arbitrarily to `/boot`. Use verified native mechanisms for OS upgrades and settings that take effect on reboot; record the boot identifier and verify after reboot. Do not expose a write without a safe path.
 
-## ADR：选择与代价
+## ADRs: Choices and Costs
 
-|决定|不采用的替代方案与理由|接受的代价/约束|
+|Decision|Rejected alternative and rationale|Accepted cost/constraint|
 |---|---|---|
-|01 不整体 fork|监控型代理的数据采集生命周期不是写事务；客户端持有管理员 Key 的封装也不满足本契约。追着其他项目改权限边界成本更高。|独立实现；确需借用第三方采集器则固定版本、保留 LICENSE 与署名。|
-|02 自研受限控制面|直接让客户端调用官方 GraphQL 或包装 WebUI，不能在派发前原子地记录本主体的请求，也不能统一处理跨目标授权、未知结果。|自己维护目录、预检和回执，原生资源 CRUD 仍交给官方/本机系统。|
-|03 后端可替换但单次计划固定|把 OS 路径写死在 handler 随版本易碎；写入超时就换另一个实现可能重复施加效果。|承担探测、适配、读回与版本 fixture 的成本；宁可暂不可用也不盲目切换。|
-|04 标准库优先|引入路由框架、代码生成器或 NAS 端解释器并不能加强授权或取证；Go 标准库已覆盖 HTTPS、路由、日志和原子文件原语。|两个可执行文件、离线测试；文件仓储只在满足原子性假设的单写者环境中使用。|
-|05 客户端不持有 admin key|直连上游会绕过全局上限、目标约束和回查，泄露一次即可扩大影响。|需在 NAS 单独配置受限官方 Key；其不足以执行的动作不能靠提权补齐。|
-|06 MCP 只能是可选薄适配层|另建一套路由/工具权限和写入确认会产生两种授权真相。|若未来需要，作为遵奉 `/api/v2` 的客户端，走同一目录、计划、请求键与回执；非 M1/M2 交付前提。|
-|07 回执先于外部写入|事后补记会在崩溃时失去是否派发的线索；跨 Engine、OS 和本地文件无法可靠两阶段提交。|接受 `unknown`，牺牲无条件重试换取不重复写；需保存长期可查的逐项目标证据。|
+|01 Do not fork an entire project|A monitoring agent’s data collection lifecycle is not a write transaction; wrappers where the client holds an administrator Key do not satisfy this contract either. Retrofitting permission boundaries while tracking other projects would cost more.|Implement independently. If a third-party collector really is needed, pin its version and retain its LICENSE and attribution.|
+|02 Build a restricted control plane|Letting the client call official GraphQL directly or wrapping the WebUI cannot atomically record this subject’s request before dispatch or handle cross-target authorization and unknown outcomes uniformly.|Maintain our own catalog, preflight, and receipts; leave native resource CRUD to the official/local systems.|
+|03 Backends are replaceable but pinned for each plan|Hardcoding OS paths in handlers is brittle across versions. Switching implementations on write timeout may apply the effect twice.|Accept the costs of probes, adapters, readback, and versioned fixtures; prefer temporary unavailability to blind switching.|
+|04 Prefer the standard library|A routing framework, code generator, or NAS-side interpreter does not strengthen authorization or evidence. The Go standard library already covers HTTPS, routing, logging, and atomic file primitives.|Two executables and offline tests; use file repositories only in a single-writer environment meeting the atomicity assumptions.|
+|05 The client does not hold an admin key|Direct upstream access bypasses global ceilings, target constraints, and lookup; a single leak can widen the impact.|Configure a restricted official Key separately on the NAS. Do not elevate privileges to cover actions that Key cannot perform.|
+|06 MCP can only be an optional thin adapter|A separate set of routes/tool permissions and write confirmations would create two sources of authorization truth.|If needed later, make it a client conforming to `/api/v2`, using the same catalog, plans, request keys, and receipts. It is not a prerequisite for M1/M2 delivery.|
+|07 Receipt before external write|Recording after the fact loses clues about dispatch on crash; reliable two-phase commit across Engine, OS, and local files is not possible.|Accept `unknown` and give up unconditional retries to avoid duplicate writes. Retain per-target evidence that remains queryable long term.|
 
-## 风险、演进路线与验收闸门
+## Risks, Roadmap, and Acceptance Gates
 
-|阶段|解决的主要风险|进入下一阶段前要拿出的证据（不是进度声明）|
+|Stage|Principal risk addressed|Evidence required before the next stage (not a progress claim)|
 |---|---|---|
-|M2a：本机适配器与目录|新增动作比读回与拒绝路径增长得快；忙于覆盖页数反而掩盖缺口。|以 Docker、VM、storage 做深读写，其余域先证实读取；已有试验性写路径逐个补全授权、版本和读回。每个动作对应 WebUI 标签/源位置、目标/效果、真实后端和完成条件；引用 ≠ 完成。|
-|M2b：GraphQL、能力与解析器|schema 漂移、后端切换重复写、当前单锁阻塞。|记录 7.4 官方 schema 合成 fixture，比较字段缺失前后目录，迁移有对应能力的 Engine/阵列动作；测试预检后能力漂移零派发。拆出应用服务，在证据表明有需要前保留单写者。|
-|M2c：模拟 NAS 与恢复|替身只验证返回值，不验证真正的原生请求、重启窗口、文件系统语义。|`unraid-sim` 内合成 Engine、配置树与工具，真实 CLI → TLS → 网关进程；A1–A5 覆盖并发、断线、批量、两类 exec；补观察器与故障注入，验证未重派。A8 对照受限/可写 OpenAPI、校验 3.0.3 与两版 README 示例。|
-|M3：分发、真机与发布|安装升级破坏服务或丢账，受理被当作外部完成，误宣称 CA 上架。|交付 CA 包和本机 UI，A6 区分交接/拒绝/上游确认，A7 安装/重复安装/升级/卸载与版本门禁，A9 公开材料审查；在可回滚 7.4.1 VM/NAS 按实际标签记录验证。公开发布、真机通过、CA 审核及从 Apps 安装分别登记。|
+|M2a: Local adapters and catalog|New actions outpace readback and denial paths; counting how much of the management surface is covered can mask gaps.|Exercise Docker, VM, and storage reads and writes in depth; establish reads in the remaining domains first. Complete authorization, version checks, and readback for each existing experimental write path. Map each action to a public WebUI source tag/location, target/effect, actual backend, and completion criteria. A reference ≠ completion.|
+|M2b: GraphQL, capabilities, and resolver|Schema drift, duplicate writes from backend switching, and blocking on the current single lock.|Record synthetic fixtures for the official 7.4 schema, compare the catalog before and after fields disappear, and migrate Engine/array actions with corresponding capabilities. Test zero dispatch on capability drift after preflight. Extract application services; retain the single writer until evidence shows a need to change.|
+|M2c: Simulated NAS and recovery|Test doubles verify only return values, not actual native requests, restart windows, or filesystem semantics.|Provide a synthetic Engine, configuration tree, and tools within `unraid-sim`; run the real CLI → TLS → gateway process. A1–A5 cover concurrency, disconnects, batches, and both kinds of exec. Add observers and fault injection to verify no redispatch. A8 compares restricted and write-enabled OpenAPI, validates 3.0.3, and checks examples in both README versions.|
+|M3: Distribution, real machines, and release|Installation/upgrade breaks service or loses ledger records; acceptance is mistaken for external completion; CA listing is claimed incorrectly.|Deliver the CA package and local UI. A6 distinguishes handoff/refusal/upstream confirmation; A7 covers installation/reinstallation/upgrade/uninstall and version gates; A9 reviews public materials. Record verification against actual tags on a rollback-capable 7.4.1 VM/NAS. Record public release, real-machine acceptance, CA review, and installation from Apps separately.|
 
-**总闸门：** 分母是选定 OS/WebUI 标签中纳入范围的管理动作并集，不是 `len(catalog.Actions)`。逐行动作分别列“已实现／模拟通过／真机通过”；本地交付须两个产物可构建、静态检查和竞态测试通过、A1–A9 及全部纳入动作的模拟验收通过。尚未定案的状态目录/迁移与保留、官方 Key 的本机配置形式、证书与审计运维策略，在相应阶段由本机管理员的恢复演练和契约测试决定；不提前许诺新端点或支持版本。
+**Overall gate:** The denominator is the union of in-scope native management actions for the selected OS/WebUI tags, not `len(catalog.Actions)`. List each action separately as “implemented / passed simulation / passed on a real machine.” Local delivery requires both artifacts to build, static checks and race tests to pass, and simulation acceptance to pass for A1–A9 and every in-scope action. Settle outstanding questions about the state directory, migration and retention, local configuration of the official Key, and certificate and audit operations at their respective stages through local administrator recovery drills and contract tests. Do not promise new endpoints or supported versions in advance.

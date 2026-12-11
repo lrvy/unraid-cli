@@ -1,94 +1,94 @@
-# unraid-cli 从零开发交接
+# unraid-cli: Handoff for development from scratch
 
 2026-12-10 19:18 UTC+08:00
 
-本文记录编写时确认的目标和约束。接手时先复核公开上游的分支、标签、PR、Issue 和接口文档。实现进度和测试结论以个人项目新产生的证据为准。
+This document records the goals and constraints confirmed at the time of writing. When taking over, first review the public upstream branches, tags, PRs, issues, and API documentation. Use fresh evidence from the personal project to assess implementation progress and test results.
 
-**在个人电脑上新建 Go 项目 `unraid-cli`。目标是让自动化程序凭一个受限 Token，远程完成 Unraid 7.4.1+ WebUI 的管理任务，并能查明每次操作的结果。** v0.1 短期不考虑向下兼容：不承诺支持低于 7.4.1 的主机；旧 GraphQL API 与后端钉住之前生成的计划文件直接拒绝，不做迁移。交接依据是本文和末尾列出的公开资料。源码、测试数据和安装包均从头制作。
+**Create a new Go project named `unraid-cli` on a personal computer. The goal is for automation to perform Unraid 7.4.1+ management tasks remotely with a restricted token and determine the outcome of each operation.** The target is the complete Unraid management surface exposed through the agent and CLI, not browser automation. Backward compatibility is not a near-term goal for v0.1: support for hosts older than 7.4.1 is not promised. Reject the old GraphQL API and plan files generated before backend pinning; do not migrate them. This document and the public references at the end are the basis for the handoff. Create the source code, test data, and installation packages from scratch.
 
-## 目标与交付物
+## Goals and deliverables
 
-管理员在 NAS 安装一个插件，用本地设置决定允许谁读、谁写、可以操作哪些资源。自动化程序在远端用 Go CLI 和 Token 完成管理任务。一次写入即使遇到断线，调用者也能判断操作是否发生、哪些目标成功、哪些目标仍需核对。
+The administrator installs a plugin on the NAS and uses local settings to decide who may read, who may write, and which resources they may act on. Automation uses the Go CLI and a token to perform management tasks remotely. Even if the connection drops during a write, the caller can determine whether the operation took place, which targets succeeded, and which still need verification.
 
-唯一排除项是 **WebUI 个性化与导航**，例如主题、布局和菜单偏好。插件的本地授权设置页、管理入口设置和图形控制台的授权交接属于产品范围。远程命令采用类似 Docker exec 的单次执行方式。交互式终端不属于交付要求。
+The only category excluded is **WebUI personalization and navigation**, such as theme, layout, and menu preferences. The agent is headless: it does not require a browser or the WebUI at runtime, and every management action must be reachable from the CLI or an automation client. The plugin's local authorization settings page, management endpoint settings, and authorization handoff for the graphical console are in scope. Remote commands use one-shot execution similar to Docker exec. An interactive terminal is not a deliverable.
 
-| 交付物 | 交付给谁 | 用户能完成的任务 |
+| Deliverable | Intended user | Tasks the user can perform |
 | --- | --- | --- |
-| `unraid-agent` 插件 | NAS 管理员 | 从本机安装插件，设置全局及各业务域的读写模式，签发或撤销 Token。让获准调用者通过 HTTPS 发现管理接口。 |
-| `unraid-cli` | 远端用户或自动化程序 | 查询当前 Token 能做什么，调用指定工作流，执行单次远程命令，下载获准的结果，断线后回查变更。 |
+| `unraid-agent` plugin | NAS administrator | Install the plugin locally, configure global and per-domain read/write modes, and issue or revoke tokens. Allow authorized callers to discover management APIs over HTTPS. |
+| `unraid-cli` | Remote user or automation | Find out what the current token permits, invoke a specific workflow, execute a one-shot remote command, download authorized results, and look up changes after a disconnect. |
 
-插件面向 Community Applications（CA）分发，构建输出包括 `.plg` 清单、Linux amd64 程序包、CA 模板和 SHA-256 校验清单。CLI 单独构建为客户端可执行文件。发布前两者统一为 **`v0.1.0`**。第一次交付先完成个人电脑上的构建和模拟验收。真机验证、公开发布和 CA 上架分别记录。
+The plugin is intended for distribution through Community Applications (CA). Build outputs include a `.plg` manifest, a Linux amd64 package, a CA template, and a SHA-256 checksum manifest. The CLI is built separately as a client executable. Set both versions to **`v0.1.0`** before release. Do not create a tag, package or public release while any in-scope action is unimplemented or unaccepted; a partial inventory is not a release. For the first delivery, complete the builds and simulated acceptance tests on a personal computer. Record verification on a real NAS, public release, and CA listing separately.
 
-## 功能范围及业务验收
+## Functional scope and domain acceptance criteria
 
-| 业务域 | 应交付的子能力 | 代表性验收场景与通过条件 |
+| Business domain | Capabilities to deliver | Representative acceptance scenarios and pass criteria |
 | --- | --- | --- |
-| `storage` 存储与启动 | 阵列启停、槽位、格式化与重建，奇偶校验，磁盘健康与 SMART，存储池维护，引导与备份，Mover 与 TRIM | 启动一项池维护任务，返回原生任务标识或可复核的运行标识，读回进度和终态。预检后替换目标设备时，原计划失效。 |
-| `shares` 共享与文件 | 共享生命周期、主次存储和放置策略、SMB/NFS 导出、共享权限、文件浏览编辑、传输及后台任务 | 修改一个共享的访问规则，读回该共享的有效规则，核对其他共享保持原值。上传到授权共享后校验摘要，跨出共享根的原路径被拒绝。 |
-| `docker` 容器 | 容器启停与自动启动、模板及重建、镜像更新、服务与网络存储配置、CPU 设置、日志和指标、容器内 exec | 停止指定完整 ID 的容器。读回同一 ID 的停止状态。重复请求只触发一次原生停止，另一个容器继续运行。 |
-| `vm` 虚拟机 | 定义、克隆与启停、硬件和磁盘、CPU 与热插拔、快照链、模板和驱动介质、服务、控制台及指标 | 给指定 UUID 保存配置。结果分别列出已保存值和运行值。需要重启的变更在重启后核对。快照操作需读回目标虚拟机的快照或磁盘链。 |
-| `network` 网络与服务 | 网卡、地址、路由、管理入口、TLS 证书、代理、SMB/NFS/FTP、VPN 和对等端 | 修改管理入口后，从客户端连接新入口并确认。人为中断连接时，验证本机恢复路径。分别记录配置已保存、服务已监听、客户端可达。 |
-| `identity` 用户与访问 | 本机用户、凭据和共享授权、官方 API 密钥、首次设置、单点登录、账户接入、许可和外部授权 | 给指定用户修改两份共享的权限。缺少任一目标授权时，两份均保持原状。凭据更新使用只写输入，响应和常规日志均不含口令。 |
-| `software` 应用与升级 | 社区应用目录和部署、系统插件安装与更新及卸载、系统版本检查、升级与回退 | 安装获批测试插件，读回插件 ID 和版本。更新后读回新版本，卸载后核对登记状态。系统升级需要重启时，在新启动后核对实际 OS 版本。 |
-| `hardware` 硬件 | 硬件监控和告警、进程、CPU 与电源策略、PCI/USB、驱动、VFIO、SR-IOV、UPS、硬件报告 | 在设备存在和缺失两种环境查询同一能力，分别得到实测状态和不可用原因。需要重启的设备绑定在启动后读取实际驱动。 |
-| `system` 系统管理 | 主机标识、时钟与计划、诊断包、后台任务、日志、通知和投递、宿主机 exec | 修改一项时钟或计划设置，从原生服务读回。导出诊断结果时仅允许授权主体下载。取消任务后读取原生状态，区分已请求与已取消。 |
+| `storage` Storage and boot | Array start/stop, slots, formatting and rebuilds, parity checks, disk health and SMART, pool maintenance, boot and backup, Mover and TRIM | Start a pool maintenance task, return a native task ID or a verifiable run ID, and read back progress and the final state. Replacing the target device after preflight invalidates the original plan. |
+| `shares` Shares and files | Share lifecycle, primary and secondary storage and placement policies, SMB/NFS exports, share permissions, file browsing and editing, transfers and background tasks | Change an access rule for one share, read back its effective rules, and verify that other shares retain their original values. Verify the digest after uploading to an authorized share; reject a supplied path that escapes the share root. |
+| `docker` Containers | Container start/stop and autostart, templates and rebuilds, image updates, service and network storage configuration, CPU settings, logs and metrics, in-container exec | Stop the container specified by its full ID. Read back the stopped state for that same ID. Repeated requests trigger only one native stop, and another container continues to run. |
+| `vm` Virtual machines | Definition, cloning and start/stop, hardware and disks, CPU and hotplug, snapshot chains, templates and driver media, service, consoles and metrics | Save a configuration for the specified UUID. List saved values and live values separately in the result. Verify changes that require a restart after the restart. For snapshot operations, read back the target VM's snapshots or disk chain. |
+| `network` Networking and services | Network interfaces, addresses, routes, management endpoints, TLS certificates, proxies, SMB/NFS/FTP, VPNs and peers | After changing the management endpoint, connect to the new endpoint from the client and confirm the change. Deliberately interrupt the connection and verify the local recovery path. Record separately whether the configuration was saved, the service is listening, and the client can reach it. |
+| `identity` Users and access | Local users, credentials and share access grants, official API keys, initial setup, single sign-on, account integration, licensing and external authorization | Change a specified user's permissions on two shares. If authorization for either target is missing, both shares remain unchanged. Credential updates use write-only input; neither responses nor ordinary logs contain the password. |
+| `software` Applications and upgrades | Community application catalog and deployment, system plugin installation, updates and removal, OS version checks, upgrades and rollbacks | Install an approved test plugin and read back its plugin ID and version. Read back the new version after an update and verify the registration status after uninstalling. If an OS upgrade requires a reboot, verify the actual OS version after the new boot. |
+| `hardware` Hardware | Hardware monitoring and alerts, processes, CPU and power policies, PCI/USB, drivers, VFIO, SR-IOV, UPS, hardware reports | Query the same capability with the device present and with it absent. Return the observed state in the first case and the reason for unavailability in the second. For a device binding that requires a reboot, read back the actual driver after boot. |
+| `system` System administration | Host identity, clock and schedules, diagnostic bundles, background tasks, logs, notifications and delivery, host exec | Change a clock or schedule setting and read it back from the native service. When exporting diagnostics, allow only authorized subjects to download the results. After requesting task cancellation, read the native state to distinguish cancellation requested from cancellation confirmed. |
 
-## 技术架构
+## Technical architecture
 
-### 一次请求经过哪里
+### The path of a request
 
 ```text
-自动化程序或管理员
+Automation or administrator
 └─ unraid-cli
 └─ HTTPS + Bearer Token
-└─ unraid-agent（NAS 插件）
-├─ 鉴权、全局与域策略、目标授权
-├─ 操作目录、OpenAPI、计划和执行回执
-└─ 按域选择 NAS 本机适配器
-├─ 官方 GraphQL
-├─ WebUI 本机管理服务或系统工具
+└─ unraid-agent (NAS plugin)
+├─ Authentication, global and domain policies, target authorization
+├─ Action catalog, OpenAPI, plans, and execution receipts
+└─ Select a NAS-local adapter by domain
+├─ Official GraphQL
+├─ Native management service or system tools
 ├─ Docker Engine
 └─ libvirt
 ```
 
-| 组件 | 输入 | 输出和责任 |
+| Component | Inputs | Outputs and responsibilities |
 | --- | --- | --- |
-| 客户端 | 插件地址、Token 文件、动作 ID、JSON 输入 | 验证 TLS，获取当前 Token 的操作定义，提交查询、预检或执行请求。将结构化结果送到标准输出。 |
-| 插件本地管理 | 管理员的授权和设置 | 管理监听地址、证书、全局与域模式。签发、轮换或撤销 Token。持久保存校验摘要，签发时仅展示一次明文。 |
-| 网关与目录 | 已认证主体、动作定义和目标 | 由同一份类型定义产生路由、输入输出校验和在线 OpenAPI。目录同时考虑权限和本机能力。执行时重新检查。 |
-| 业务域和适配器 | 已批准的动作、资源稳定标识及参数 | 调用对应管理器，记录原生任务标识或配置版本，读回状态，给出可验证结果。每条动作有明确的后端。 |
-| 状态存储 | 策略版本、临时计划、持久回执、制品引用 | 为并发和重试提供一致状态。运行回执可跨进程重启查询。计划和临时制品有期限。 |
+| Client | Plugin address, token file, action ID, JSON input | Verify TLS, retrieve the action definitions available to the current token, and submit queries, preflight requests, or execution requests. Write structured results to standard output. |
+| Local plugin administration | Administrator's grants and settings | Manage the listen address, certificates, and global and domain modes. Issue, rotate, or revoke tokens. Persist the verification digest; display the plaintext only once, at issuance. |
+| Gateway and catalog | Authenticated subject, action definition, and targets | Generate routes, input/output validation, and online OpenAPI from the same type definitions. The catalog accounts for both permissions and local capabilities. Recheck at execution time. |
+| Business domains and adapters | Approved action, stable resource identifiers, and parameters | Call the appropriate manager, record the native task ID or configuration version, read back state, and return a verifiable result. Every action has an explicit backend. |
+| State store | Policy versions, temporary plans, durable receipts, artifact references | Provide consistent state for concurrency and retries. Run receipts remain available for lookup across process restarts. Plans and temporary artifacts expire. |
 
-每个业务域下分子能力，再按管理目标组成工作流。每个工作流由一个或多个动作构成。动作定义包含稳定 ID、实际效果、目标选择、输入/输出类型、可用条件、预检要求和完成条件。
+Each business domain is divided into capabilities, which are organized into workflows by management objective. Each workflow consists of one or more actions. An action definition specifies a stable ID, actual effect, target selection, input/output types, availability conditions, preflight requirements, and completion criteria.
 
-### Token 与域策略
+### Tokens and domain policies
 
-全局默认为 `read_only`。各域可以选 `inherit`、`read_only` 或 `read_write`。实际许可是全局模式、域模式、Token 动作授权、目标资源授权的交集。读取、变更、命令执行和对外操作按实际效果分类。即使一个查询使用 POST，只要没有副作用，仍可作为读取操作。
+The global default is `read_only`. Each domain can select `inherit`, `read_only`, or `read_write`. Effective permissions are the intersection of the global mode, domain mode, token's action grants, and target resource grants. Classify reads, changes, command execution, and external operations by their actual effects. A query that uses POST can still be a read if it has no side effects.
 
-对集合和跨目标请求逐一检查所需权限。容器按完整 ID、虚拟机按 UUID、磁盘按已核实的稳定标识、文件按授权共享根识别。计划和回执绑定原主体。下载制品前再次检查权限、目标和有效期。口令、Token、私钥只进入各自的受保护输入通道，避免写入 URL、常规日志和回执正文。
+For collection and cross-target requests, check each required permission individually. Identify containers by full ID, VMs by UUID, disks by verified stable identifier, and files by authorized share root. Bind plans and receipts to the original subject. Before downloading an artifact, recheck permissions, target, and expiry. Accept passwords, tokens, and private keys only through their respective protected input channels; keep them out of URLs, ordinary logs, and receipt bodies.
 
-CLI 只连接插件。需要官方 GraphQL 的动作由 NAS 端持有另行配置的受限官方 Key。动作在目标版本缺少所需字段时，可选用已验证的本机适配器。预检后固定所选后端。授权失败或结果未知时，保留当前结果和回执。
+The CLI connects only to the plugin. For actions that require official GraphQL, the NAS holds a separately configured, restricted official key. If the target version lacks fields required by an action, a verified local adapter may be selected. Pin the chosen backend after preflight. If authorization fails or the outcome is unknown, retain the current result and receipt.
 
-### 接口约定
+### API conventions
 
-公共前缀是 `/api/v2`。客户端从在线 OpenAPI 获取当前可用动作。
+The public prefix is `/api/v2`. The client obtains the currently available actions from the online OpenAPI document.
 
-| 用途 | 方法和路径 | 结果 |
+| Purpose | Method and path | Result |
 | --- | --- | --- |
-| 服务与能力发现 | `GET /info`、`GET /domains`、`GET /workflows`、`GET /openapi.json` | 产品与契约版本、当前 Token 的可见业务域、工作流、OpenAPI 文档 |
-| 工作流详情 | `GET /workflows/{workflow}` | 动作 ID、效果、目标、输入输出类型、预检条件 |
-| 预检 | `POST /workflows/{workflow}/plans` | 计划 ID、目标、策略版本、期限。服务端绑定原生资源版本。 |
-| 调用动作 | `POST /workflows/{workflow}/actions/{action}` | 查询结果，或含运行 ID 和状态的写入回执 |
-| 回查 | `GET /runs/{runId}`、`GET /runs/by-request/{requestId}` | 当前主体仍获准查看的运行记录 |
-| 文件与敏感输入 | `POST /artifacts`、`GET /artifacts/{artifactId}`、只写的 `POST /credentials` | 普通文件返回有权限和期限的引用。口令返回绑定动作与目标的一次性引用。 |
+| Service and capability discovery | `GET /info`, `GET /domains`, `GET /workflows`, `GET /openapi.json` | Product and contract versions, business domains and workflows visible to the current token, OpenAPI document |
+| Workflow details | `GET /workflows/{workflow}` | Action IDs, effects, targets, input/output types, preflight conditions |
+| Preflight | `POST /workflows/{workflow}/plans` | Plan ID, targets, policy version, and expiry. The server binds the native resource versions to the plan. |
+| Invoke an action | `POST /workflows/{workflow}/actions/{action}` | Query result or a write receipt with a run ID and status |
+| Lookup | `GET /runs/{runId}`, `GET /runs/by-request/{requestId}` | Run record the current subject is still authorized to view |
+| Files and sensitive input | `POST /artifacts`, `GET /artifacts/{artifactId}`, write-only `POST /credentials` | For ordinary files, return a reference subject to permissions and expiry. For a password, return a single-use reference bound to the action and target. |
 
-### 写入为什么可以重试
+### Why writes can be retried
 
-以 `docker.lifecycle.stop` 为例。获得目标授权的 CLI 用户显式传入 `--apply`。CLI 先申请预检，再提交写入。预检把 Token 主体、动作、规范化输入、目标、原生资源版本和策略版本绑定到短期计划。
+Take `docker.lifecycle.stop` as an example. A CLI user authorized for the target explicitly passes `--apply`. The CLI requests preflight before submitting the write. Preflight binds the token subject, action, normalized input, targets, native resource versions, and policy version to a short-lived plan.
 
-执行时 CLI 把请求 UUID 写到标准错误，并作为 `Idempotency-Key` 提交。插件重新检查权限和计划，在调用原生后端前持久保存初始回执。同一主体的同一请求只能派发一次。相同输入重试返回原回执，重复使用 ID 提交不同输入返回 HTTP 409。
+At execution time, the CLI writes the request UUID to standard error and submits it as the `Idempotency-Key`. The plugin rechecks permissions and the plan, then persists the initial receipt before calling the native backend. The same request from the same subject may be dispatched only once. Retrying with the same input returns the original receipt; reusing the ID with different input returns HTTP 409.
 
-已持久保存回执、尚未派发的请求标记为 `pending`。原生任务已确认启动时标记为 `running`，在同一运行 ID 下更新终态。适配器从 Docker 读回同一目标的状态。已确认的写入记为 `succeeded`，能确认未完成的失败记为 `failed`，多目标部分完成记为 `partial`，证据不足记为 `unknown`。断线后由 CLI 按原请求 ID 查询。用原生任务标识继续观察尚在运行的任务。插件重启后如无证据确认一次写入的结果，则保留未知状态，避免自动重发。
+Mark a request `pending` when its receipt has been persisted but it has not yet been dispatched. Mark it `running` when the native task is confirmed to have started, and update the final state under the same run ID. The adapter reads back the state of the same target from Docker. Record a confirmed write as `succeeded`, a failure known not to have completed as `failed`, partial completion across multiple targets as `partial`, and insufficient evidence as `unknown`. After a disconnect, the CLI looks up the original request ID. Use the native task ID to continue observing a task that is still running. If there is no evidence to confirm a write's outcome after the plugin restarts, keep the outcome unknown rather than automatically resubmitting the write.
 
 ```sh
 unraid-cli workflow describe docker.lifecycle
@@ -96,66 +96,66 @@ unraid-cli call docker.lifecycle.stop --input-file target.json --apply
 unraid-cli run lookup "$REQUEST_ID"
 ```
 
-### 几类需要专门处理的管理动作
+### Management actions that need special handling
 
-- **系统插件和 OS 更新。** 系统插件交给原生插件管理器。安装前确认来源、版本和摘要，之后从已安装目录核对实际版本。系统升级跨重启时记录启动标识。官方 API 扩展和系统插件分开建模。
-- **命令执行。** 宿主机与容器分别授权。输入是稳定的目标、参数数组和超时。本机管理员配置允许的命令及参数范围，执行器直接传递参数。采用一次性非交互调用，以限定身份执行并限制输出大小。返回退出码、两路输出、超时及截断信息。
-- **网络与设备。** 分别记录配置已保存、服务已应用和客户端可达。可能中断管理连接的动作提供本机恢复。需要重启才能生效的绑定或引导参数，在新启动后核对实际状态。
-- **文件与外部交接。** 文件操作限制在获准的共享根内。发布临时制品时绑定主体、目标及期限。需要本人同意的外部操作返回交接引用，回到工作流后查询上游最终状态。
+- **System plugins and OS updates.** Delegate system plugins to the native plugin manager. Verify the source, version, and digest before installation, then check the actual version in the installation directory. Record the boot ID when an OS upgrade spans a reboot. Model official API extensions separately from system plugins.
+- **Command execution.** Authorize host and container execution separately. Inputs are a stable target, an argument array, and a timeout. The local administrator configures the allowed commands and argument ranges; the executor passes the arguments directly. Use a one-shot, non-interactive invocation, run under a restricted identity, and limit output size. Return the exit code, both output streams, timeout information, and truncation information.
+- **Networks and devices.** Record separately whether the configuration was saved, the service applied it, and the client can reach it. Provide local recovery for actions that may interrupt the management connection. For bindings or boot parameters that require a reboot to take effect, verify the actual state after the new boot.
+- **Files and external handoffs.** Restrict file operations to authorized share roots. Bind temporary artifacts to a subject, target, and expiry when publishing them. For an external operation requiring personal consent, return a handoff reference; on returning to the workflow, query the final upstream state.
 
-### 与公开接口的分工
+### Division of responsibilities with public APIs
 
-官方 `unraid-api` CLI 在 NAS 上管理官方 API 服务、密钥和 API 扩展。官方 GraphQL 提供其版本已暴露的资源接口。本项目负责把九域管理动作发布成受 Token 限制的 OpenAPI，并向远端提供统一的预检与回查。应为每个工作流分别记录公开 WebUI 实际做什么、官方接口能完成哪几步、插件还要补足哪些步骤。
+The official `unraid-api` CLI manages the official API service, keys, and API extensions on the NAS. Official GraphQL provides the resource interfaces exposed by its particular version. This project exposes management actions across nine domains through a token-restricted OpenAPI contract and provides remote callers with uniform preflight and lookup. For each workflow, document what the public WebUI actually does, which steps the official APIs can perform, and which steps the plugin still needs to supply.
 
-项目以 Go 实现两个可执行程序，安装清单负责 NAS 集成。个人项目采用 MIT。README 标注参考关系，引用第三方材料时保留对应的许可声明。
+The project implements two Go executables. The installation manifest handles NAS integration. The personal project uses the MIT license. Document reference relationships in the README and retain the applicable license notices when citing third-party material.
 
-## 验收标准
+## Acceptance criteria
 
-### 跨域验收用例
+### Cross-domain acceptance cases
 
-| 编号 | 测试条件与动作 | 通过条件与应保留的证据 |
+| ID | Test conditions and actions | Pass criteria and evidence to retain |
 | --- | --- | --- |
-| A1 安装与鉴权 | 在模拟 NAS 安装插件，使用无 Token、无效 Token、有效仅读 Token 分别访问发现和执行接口。先取得一份可下载制品的引用。撤销 Token 后再次访问发现接口并下载同一引用。 | 仅有效 Token 在权限范围内得到数据。撤销对新请求和已有下载引用立即生效。保留状态码和经过筛选的断言结果。 |
-| A2 全局与域模式 | 全局仅读，在单域选择读写。再将全局设为读写，令 Docker 可写、存储仅读。对比两个模式下的 OpenAPI，并绕过 CLI 直接提交 HTTP 写请求。 | 单域不能突破全局上限。第二次仅获准的域和目标可以写入。未获准的调用在发生副作用前结束，后端调用计数为零。 |
-| A3 预检与幂等 | 在预检后改变目标版本、策略或计划有效期。另用两个并发请求提交同一个请求 ID。再用同一 ID 提交不同输入。 | 失效计划产生零次写入。成功场景下，两个并发请求只产生一次原生写入，均关联同一份最终回执。冲突输入返回 HTTP 409，原生调用次数仍为一。 |
-| A4 断线与部分完成 | 让后端在受理写入后断开连接，重启插件，再用原 Token 和请求 ID 查询。模拟批量操作中途失败。 | 已有回执可查。证据不足时返回 `unknown`。各目标结果可区分。只有读回证据支持时才标记成功。 |
-| A5 单次远程命令 | 在宿主机和指定容器上各执行经本机策略批准的参数数组。分别测试正常退出、非零退出、超时、超长输出和未授权目标。 | 返回目标、两路输出、退出码及截断标记。超时且未观察到退出时，返回超时原因并省略退出码。仅读、越权或使用未批准的参数组合时，启动计数为零。本机批准该组合后，相同调用成功。 |
-| A6 对外授权或投递 | 模拟需要本人登录、同意或外部接收的流程。分别提供待处理、拒绝、已确认三种外部结果。 | 开始交接只表示待处理。收到可关联到本次请求的确认，才报告授权完成或投递成功。 |
-| A7 兼容与打包 | 构建插件和 CLI。安装器用 7.4.0、7.4.1 以及每个拟声明支持的后续次版本的一个具体标签进行模拟测试。校验安装、重复安装、升级、卸载及包摘要。 | 7.4.0 明确拒绝且不启动服务。7.4.1 及声明支持的测试版本完成安装。插件和 CLI 均报告 `v0.1.0`，每份构建可通过提交标识及摘要追溯。 |
-| A8 接口和文档 | 用实际构建的 CLI 连到模拟环境中的真实插件进程，验证 TLS、两种策略下的 OpenAPI 以及双语 README 的首次查询和写入示例。 | OpenAPI 通过 3.0.3 格式校验。示例从正常入口运行成功，未经授权的变更无法执行。CLI 的标准输出可被程序解析，写入请求 ID 可用于回查。 |
-| A9 公开内容 | 列出拟发布的文件、清单、归档成员和可执行文件，检查示例、提交元数据与内嵌构建路径。 | 示例和测试数据均可从零生成。材料通过凭据、个人标识、本机路径和真实 NAS 日志检查。来源和必要的公开许可署名可复核。 |
+| A1 Installation and authentication | Install the plugin on a simulated NAS. Access the discovery and execution endpoints with no token, an invalid token, and a valid read-only token. First obtain a reference to a downloadable artifact. After revoking the token, access discovery again and attempt to download through the same reference. | Only a valid token receives data within its permissions. Revocation takes immediate effect for new requests and existing download references. Retain status codes and filtered assertion results. |
+| A2 Global and domain modes | Set the global mode to read-only and select read/write for one domain. Then set the global mode to read/write, make Docker writable, and keep storage read-only. Compare OpenAPI in both modes and submit HTTP write requests directly, bypassing the CLI. | A domain cannot exceed the global ceiling. In the second configuration, only authorized domains and targets permit writes. Unauthorized calls end before any side effect; the backend call count is zero. |
+| A3 Preflight and idempotency | Change the target version, policy, or plan expiry after preflight. Separately, submit the same request ID in two concurrent requests. Then submit different input with that same ID. | An invalidated plan produces zero writes. In the success case, the two concurrent requests produce just one native write and both refer to the same final receipt. Conflicting input returns HTTP 409; the native call count remains one. |
+| A4 Disconnect and partial completion | Have the backend drop the connection after accepting a write, restart the plugin, and query using the original token and request ID. Simulate a failure partway through a batch operation. | The existing receipt is available for lookup. Return `unknown` when evidence is insufficient. Each target's outcome is distinguishable. Mark success only when supported by readback evidence. |
+| A5 One-shot remote commands | Execute an argument array approved by local policy on the host and one in the specified container. Test normal exit, nonzero exit, timeout, oversized output, and an unauthorized target separately. | Return the target, both output streams, exit code, and truncation flag. On timeout with no observed exit, return the timeout reason and omit the exit code. For read-only access, insufficient permissions, or an unapproved argument combination, the launch count is zero. After local approval of that combination, the same invocation succeeds. |
+| A6 External authorization or delivery | Simulate a flow requiring personal sign-in, consent, or receipt by an external party. Supply three external outcomes: pending, denied, and confirmed. | Starting the handoff means only that it is pending. Report authorization complete or delivery successful only after receiving confirmation that can be correlated with this request. |
+| A7 Compatibility and packaging | Build the plugin and CLI. Test the installer in simulation with 7.4.0, 7.4.1, and one specific tag for each subsequent minor version for which support will be claimed. Verify installation, repeat installation, upgrade, uninstall, and package digests. | Explicitly reject 7.4.0 without starting the service. Installation completes on 7.4.1 and on the tested versions for which support is claimed. The plugin and CLI both report `v0.1.0`; each build is traceable by commit ID and digest. |
+| A8 API and documentation | Connect the built CLI to a real plugin process in the simulated environment. Verify TLS, OpenAPI under both policies, and the first-query and write examples in both README languages. | OpenAPI passes 3.0.3 format validation. The examples work through the normal entry points; unauthorized changes cannot execute. CLI standard output is machine-parseable, and the write request ID works for lookup. |
+| A9 Public content | List the files, manifests, archive members, and executables intended for release. Inspect examples, commit metadata, and embedded build paths. | Examples and test data can all be generated from scratch. Materials pass checks for credentials, personal identifiers, local paths, and real NAS logs. Sources and the public attributions required by their licenses can be verified. |
 
-### 如何判定"全部覆盖"
+### How to determine "full coverage"
 
-1. 列出本次验收的全部 OS 和公开 WebUI 标签。包含 7.4.1，以及每个声明支持的后续次版本所选的补丁标签。逐页查找管理动作，追到处理请求的代码，以这些标签的管理动作并集作为分母。仅部分版本提供的动作注明适用条件。每行记录标签和源文件、域和子能力、动作 ID、权限与资源、后端、前置条件、成功证据和用例。一个页面上的查询、修改和验证可以是三个动作。
-2. 对每个纳入范围的动作，在个人仓库实现真实的 NAS 适配器，并从 CLI 经 HTTPS 调用。测试以合成原生服务或文件状态代替 NAS。测试应检查实际请求、前后状态和可复核结果。注册路由、返回固定成功值或只收到受理响应均不足以判定完成。
-3. 覆盖表分别统计**已实现、模拟通过、真机通过**。平台条件、缺少硬件、外部流程待确认分别记录。可选能力在满足条件的场景测试。任何必需动作仍有待办时，README 保留对应缺口。
-4. **本地交付通过**要求两个产物可构建、Go 静态检查及竞态测试通过、A1–A9 通过。逐动作模拟验收的通过数必须等于纳入范围的动作总数。**实机验收通过**需要在可回滚 NAS 记录实际版本，并验证安装、关键读写、原生服务、重启和恢复。通过 CA 审核并从 Apps 成功安装后，才能登记为已上架。
+1. List every OS and public WebUI tag used for this acceptance run. Include 7.4.1 and the patch tag selected for each subsequent minor version for which support is claimed. Identify management actions page by page and trace them to the code that handles the requests. Use the union of management actions across those tags as the denominator. Note the conditions for actions available only in some versions. For each row, record the tag and source file, domain and capability, action ID, permissions and resources, backend, preconditions, evidence of success, and test case. Querying, changing, and verifying on a single page may be three actions.
+2. For every in-scope action, implement a real NAS adapter in the personal repository and call it from the CLI over HTTPS. In tests, use synthetic native services or file state in place of the NAS. Check the actual request, before and after states, and verifiable result. Registering a route, returning a fixed success value, or merely receiving an acknowledgment of acceptance is not enough to establish completion.
+3. In the coverage table, count **implemented, passed in simulation, and passed on a real NAS** separately. Record platform conditions, missing hardware, and external flows awaiting confirmation separately. Test optional capabilities under conditions that support them. If any required action is still outstanding, keep the corresponding gap in the README.
+4. **Passing local delivery** requires both deliverables to build, Go static checks and race tests to pass, and A1–A9 to pass. The number of actions passing simulated acceptance must equal the total number of in-scope actions. **Passing acceptance on a real NAS** requires recording the actual versions on a NAS that can be rolled back and verifying installation, key reads and writes, native services, reboot, and recovery. Record a CA listing only after CA approval and a successful installation from Apps.
 
-## 版本、README 与贡献
+## Versions, READMEs, and contributing
 
-英文 `README.md` 为默认入口，与 `README.zh-CN.md` 互链。代码注释和仓库开发文档用英文。两版 README 均需包含一句话定位、功能与缺口、官方 CLI 差异、安装、Token 的签发和撤销、首条查询、写入与回查、安全、开发与贡献、许可及公开参考。示例、测试、截图和发布材料只用合成数据。
+The English `README.md` is the default entry point; it and `README.zh-CN.md` link to each other. Write code comments and repository development documentation in English. Both READMEs must include a one-sentence description, features and gaps, differences from the official CLI, installation, token issuance and revocation, a first query, a write and lookup, security, development and contributing, license, and public references. Use only synthetic data in examples, tests, screenshots, and release materials.
 
-| 插件 | CLI | 目标 Unraid OS / 随附 WebUI | 插件 HTTP API | OpenAPI 规范 | 已验证的 OS / WebUI 与官方 API |
+| Plugin | CLI | Target Unraid OS / bundled WebUI | Plugin HTTP API | OpenAPI specification | Verified OS / WebUI and official API |
 | --- | --- | --- | --- | --- | --- |
-| v0.1.0（开发） | v0.1.0（开发） | 7.4.1 及以上 | `/api/v2` | 3.0.3 | 由个人项目填写具体版本、测试类型及证据 |
+| v0.1.0 (in development) | v0.1.0 (in development) | 7.4.1 and later | `/api/v2` | 3.0.3 | The personal project records specific versions, test types, and evidence here. |
 
-官方 GraphQL 有独立版本号。使用它的动作应列出验证过的 schema 版本与字段。插件的 API 路径版本、OpenAPI 文档格式和产品版本分别维护。
+Official GraphQL has its own version number. Actions that use it should list the verified schema versions and fields. Maintain the plugin API path version, OpenAPI document format, and product version separately.
 
-## 接手顺序
+## Handoff sequence
 
-1. 阅读目标与验收标准。按九个业务域，从选定版本的公开 WebUI 建立逐动作清单。每个动作都要写明输入、授权目标和怎样证明它已完成。
-2. 阅读技术架构。先实现一条端到端路径。让仅读 Token 查询容器，直接调用停止接口应被拒绝。再让有目标授权的 Token 预检并停止一个合成容器，断开连接后仍能查回结果。
-3. 沿用同一条正常调用路径，逐域补齐工作流及其模拟测试。远程命令至少覆盖宿主机和指定容器两个目标。满足验收表后打包插件及 CLI，并更新英文和中文 README。
+1. Read the goals and acceptance criteria. Build a per-action inventory from the selected versions of the public WebUI, organized by the nine business domains. For every action, specify its inputs, authorization targets, and how to prove it completed.
+2. Read the technical architecture. Implement one end-to-end path first. Let a read-only token query containers; a direct call to the stop endpoint should be denied. Then let a token with target authorization preflight and stop a synthetic container, and verify that the result can still be looked up after a disconnect.
+3. Use the same normal invocation path to complete the workflows and their simulated tests domain by domain. Cover at least two targets for remote commands: the host and a specified container. Once the acceptance table is satisfied, package the plugin and CLI and update the English and Chinese READMEs.
 
-## 公开参考
+## Public references
 
-| 资料 | 如何使用 |
+| Resource | How to use it |
 | --- | --- |
-| [Unraid WebUI 源码](https://github.com/unraid/webgui) | 从页面控件追到表单、脚本或原生管理器，确定动作的副作用和可观察结果。 |
-| [官方 API 文档](https://docs.unraid.net/API/) · [官方 API 源码](https://github.com/unraid/api) | 核对目标 OS 对应的 GraphQL 字段、参数、权限和返回语义。 |
-| [官方 CLI 参考](https://docs.unraid.net/API/cli/) | 核实 `unraid-api` 本机命令的职责，撰写功能差异。 |
+| [Unraid WebUI source](https://github.com/unraid/webgui) | Trace page controls to forms, scripts, or native managers to determine each action's side effects and observable results. |
+| [Official API documentation](https://docs.unraid.net/API/) · [Official API source](https://github.com/unraid/api) | Verify the GraphQL fields, parameters, permissions, and return semantics for the target OS. |
+| [Official CLI reference](https://docs.unraid.net/API/cli/) | Verify the responsibilities of local `unraid-api` commands when documenting feature differences. |
 
-## 建议使用的技能（Suggested skills）
+## Suggested skills
 
-在个人电脑的 Skill 工具中按名称调用所需技能。编写 Go 时可用 `use-modern-go` 核对目标语言版本的写法。后续换机或交接时可用 `handoff` 整理新项目自己的验收证据。技能可用性以个人环境为准。
+Invoke the skills you need by name in the Skill tool on your personal computer. When writing Go, use `use-modern-go` to check idioms for the target language version. When changing machines or handing over later, use `handoff` to organize the new project's own acceptance evidence. Skill availability depends on the local environment.

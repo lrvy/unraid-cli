@@ -3,47 +3,207 @@
 [English](README.md) · [项目契约](docs/SPEC.md) · [动作覆盖表](docs/COVERAGE.md)
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![Release](https://img.shields.io/github/v/release/lrvy/unraid-cli?include_prereleases&label=release)](https://github.com/lrvy/unraid-cli/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/COVERAGE.md)
 
 面向 **Unraid 7.4.1+** 的受限 Token 远程管理工具，写入操作带可核对的回执。
 
-`unraid-cli` 由 NAS 本机服务和 Go CLI 组成。它提供按权限过滤的管理接口，让自动化程序预检变更、只执行一次，并在连接断开后查清结果。当前目录包含九个业务域的 40 个动作。
+`unraid-cli` 由 NAS 本机服务和 Go CLI 组成。它提供按权限过滤的管理接口，让自动化程序
+预检变更、只执行一次，并在连接断开后查清结果。目标是覆盖完整的 Unraid 管理面，
+全部以 CLI/Agent 动作提供；WebUI 只作为行为参考，不是运行依赖。当前目录包含九个业务域的
+40 个可执行动作；下面的矩阵跟踪同一范围内的 103 项能力。该矩阵是发布检查表，
+不代表已经全覆盖；任何一项未完成前，不发布 tag、包或 Release。
 
 ## 功能与状态
 
-状态说明：✅ 已完成 · 🚧 进行中 · 🗓 计划中 · ⬜ 未规划。
-“已完成”指已实现并有当前合成测试覆盖；真机证据单独记录在 [`docs/COVERAGE.md`](docs/COVERAGE.md)。
+状态说明：✅ 已完成 · 🚧 进行中 · 🗓 计划中 · ⬜ 未规划。“已完成”指已实现并有当前合成测试覆盖；真机证据单独记录在 [`docs/COVERAGE.md`](docs/COVERAGE.md)。
 
-| 分类 | 细节 | 状态 |
-| --- | --- | --- |
-| 控制面 | Token 鉴权、全局/域策略、动作目录、OpenAPI 3.0.3 | ✅ |
-| 持久执行 | 短期计划、幂等键、逐目标回执、重启后查询 | ✅ |
-| 存储 | 阵列状态、磁盘/SMART、奇偶校验、存储池维护 | ✅ |
-| 共享 | 列表、配置、文件浏览、访问权限更新 | ✅ |
-| Docker | Inspect、启动、停止、重启 | ✅ |
-| 虚拟机 | 列表、启动、停止、快照 | ✅ |
-| 网络 | 网卡、路由、主机设置 | ✅ |
-| 身份 | 用户、共享访问、只写凭据引用 | ✅ |
-| 软件 | 插件清单/安装/卸载、系统更新检查 | ✅ |
-| 硬件 | 传感器、USB、UPS | ✅ |
-| 系统 | 主机信息、时间、通知、诊断、宿主机命令 | ✅ |
-| 本机后端 | Docker、libvirt、mdcmd、emhttp 和本机工具适配器 | ✅ |
-| 官方 GraphQL 读路径 | 7.4.1 版本探测与 `system.info.get` | ✅ |
-| 插件打包 | `.txz`、`.plg`、CA 模板、SHA-256、安装/升级/卸载测试 | ✅ |
-| 插件发布资产 | 带版本号的安装包和校验清单已发布到 Releases | ✅ |
-| TLS 与服务生命周期 | 远程 TLS 监听、rc 脚本、配置文件 | ✅ |
-| CA 上架 | Community Applications 提交与商店审核 | 🗓 |
-| 真机验收 | 真实 7.4.1 主机安装、关键读写、重启核对 | 🚧 |
-| 7.4.1 VM 验收 | QEMU/USB trial 安装、升级、卸载 | 🗓 |
-| GraphQL 写路径 | Mutation 与更广的官方 API 覆盖 | 🗓 |
-| 设置页 | 策略与 Token 管理的本地 WebUI | 🗓 |
-| 外部交接 | 待处理/拒绝/已确认的外部投递流程 | 🗓 |
-| 崩溃核对与保留 | 过期状态自动核对与清理 | 🗓 |
-| 容器内命令执行 | 容器内非交互命令执行 | ⬜ |
-| MCP 适配层 | 基于同一目录的可选 MCP 接口 | ⬜ |
-| 声明式 IaC | Terraform/Ansible 风格的目标状态管理 | ⬜ |
+| 分类 | ✅ | 🚧 | 🗓 | ⬜ |
+| --- | ---: | ---: | ---: | ---: |
+| Platform | 12 | 1 | 4 | 2 |
+| Storage | 4 | 0 | 7 | 0 |
+| Shares | 4 | 1 | 5 | 0 |
+| Docker | 3 | 0 | 7 | 0 |
+| VM | 3 | 0 | 6 | 0 |
+| Network | 3 | 0 | 6 | 0 |
+| Identity | 3 | 0 | 6 | 0 |
+| Software | 3 | 0 | 4 | 0 |
+| Hardware | 3 | 0 | 6 | 0 |
+| System | 5 | 0 | 5 | 0 |
+
+<details>
+<summary><b>完整能力矩阵（103 项）</b></summary>
+
+### Platform
+
+| 能力 | 状态 |
+| --- | --- |
+| Token 签发、轮换、撤销与标签 | ✅ 已完成 |
+| 全局与逐域读写策略 | ✅ 已完成 |
+| 动作目录与生成的 OpenAPI 3.0.3 | ✅ 已完成 |
+| 短期预检计划 | ✅ 已完成 |
+| 幂等派发与持久回执 | ✅ 已完成 |
+| 进程重启后回查运行 | ✅ 已完成 |
+| 制品上传、过期与权限复检下载 | ✅ 已完成 |
+| 只写凭据引用 | ✅ 已完成 |
+| TLS 监听与服务生命周期 | ✅ 已完成 |
+| CLI 发现、预检、调用与回查 | ✅ 已完成 |
+| 官方 GraphQL 版本探测与 `system.info.get` | ✅ 已完成 |
+| 本地设置与 Token CLI 管理 | ✅ 已完成 |
+| Release 资产与 Community Applications 上架 | 🗓 计划中 |
+| 真机安装、读写与重启验收 | 🚧 进行中 |
+| Unraid 7.4.1 VM 安装/升级/卸载验收 | 🗓 计划中 |
+| GraphQL Mutation 与更广的官方 API 覆盖 | 🗓 计划中 |
+| 崩溃核对与状态保留 | 🗓 计划中 |
+| 可选 MCP 适配层 | ⬜ 未规划 |
+| 声明式 Terraform/Ansible 集成 | ⬜ 未规划 |
+
+### Storage
+
+| 能力 | 状态 |
+| --- | --- |
+| 阵列状态读取 | ✅ 已完成 |
+| 阵列启动与停止 | 🗓 计划中 |
+| 磁盘槽位分配与移除 | 🗓 计划中 |
+| 磁盘格式化与重建 | 🗓 计划中 |
+| 奇偶校验启动、停止与状态 | ✅ 已完成 |
+| 磁盘清单与 SMART 健康 | ✅ 已完成 |
+| 存储池维护启动与停止 | ✅ 已完成 |
+| 引导与配置备份 | 🗓 计划中 |
+| Mover 启动与停止 | 🗓 计划中 |
+| TRIM | 🗓 计划中 |
+| 磁盘健康告警 | 🗓 计划中 |
+
+### Shares
+
+| 能力 | 状态 |
+| --- | --- |
+| 共享列表 | ✅ 已完成 |
+| 共享配置读取与更新（备注/导出/安全/分配器） | ✅ 已完成 |
+| 授权共享内文件浏览 | ✅ 已完成 |
+| 文件读取、编辑、上传与下载 | 🗓 计划中 |
+| 后台复制与传输任务 | 🗓 计划中 |
+| 共享创建与删除 | 🗓 计划中 |
+| 主/次存储与放置策略 | 🗓 计划中 |
+| SMB 导出控制 | 🚧 进行中 |
+| NFS 导出控制 | 🗓 计划中 |
+| 逐用户共享访问更新 | ✅ 已完成 |
+
+### Docker
+
+| 能力 | 状态 |
+| --- | --- |
+| 容器 Inspect | ✅ 已完成 |
+| 容器启动、停止与重启 | ✅ 已完成 |
+| 批量生命周期与全有或全无授权 | ✅ 已完成 |
+| 自动启动配置 | 🗓 计划中 |
+| 模板编辑与容器重建 | 🗓 计划中 |
+| 镜像更新 | 🗓 计划中 |
+| 网络与存储配置 | 🗓 计划中 |
+| CPU 绑定与限制 | 🗓 计划中 |
+| 日志、统计与指标 | 🗓 计划中 |
+| 容器内命令执行 | 🗓 计划中 |
+
+### VM
+
+| 能力 | 状态 |
+| --- | --- |
+| 虚拟机列表 | ✅ 已完成 |
+| 虚拟机启动与停止 | ✅ 已完成 |
+| 快照创建 | ✅ 已完成 |
+| 快照列表、回滚与删除 | 🗓 计划中 |
+| 虚拟机定义与克隆 | 🗓 计划中 |
+| 硬件与磁盘编辑 | 🗓 计划中 |
+| CPU 与热插拔设置 | 🗓 计划中 |
+| 模板与驱动/介质管理 | 🗓 计划中 |
+| 服务、控制台与指标 | 🗓 计划中 |
+
+### Network
+
+| 能力 | 状态 |
+| --- | --- |
+| 网卡列表 | ✅ 已完成 |
+| 路由列表 | ✅ 已完成 |
+| 主机设置读取与更新 | ✅ 已完成 |
+| 地址与管理入口修改 | 🗓 计划中 |
+| TLS 证书管理 | 🗓 计划中 |
+| 代理配置 | 🗓 计划中 |
+| SMB/NFS/FTP 服务控制 | 🗓 计划中 |
+| VPN 与对等端配置 | 🗓 计划中 |
+| 变更后可达性验证 | 🗓 计划中 |
+
+### Identity
+
+| 能力 | 状态 |
+| --- | --- |
+| 本机用户列表 | ✅ 已完成 |
+| 逐用户共享访问更新 | ✅ 已完成 |
+| 只写凭据输入与短期引用 | ✅ 已完成 |
+| Unix 密码修改 | 🗓 计划中 |
+| 官方 API Key 管理 | 🗓 计划中 |
+| 首次设置 | 🗓 计划中 |
+| 单点登录 | 🗓 计划中 |
+| 账户接入与外部授权 | 🗓 计划中 |
+| 许可与授权操作 | 🗓 计划中 |
+
+### Software
+
+| 能力 | 状态 |
+| --- | --- |
+| 已安装插件列表 | ✅ 已完成 |
+| 从获批清单安装与卸载插件 | ✅ 已完成 |
+| 插件更新 | 🗓 计划中 |
+| Community Applications 目录与部署 | 🗓 计划中 |
+| 系统更新检查 | ✅ 已完成 |
+| 系统升级 | 🗓 计划中 |
+| 系统回退 | 🗓 计划中 |
+
+### Hardware
+
+| 能力 | 状态 |
+| --- | --- |
+| 传感器 | ✅ 已完成 |
+| USB 设备 | ✅ 已完成 |
+| UPS 状态与不可用原因 | ✅ 已完成 |
+| 硬件告警 | 🗓 计划中 |
+| 进程清单 | 🗓 计划中 |
+| CPU 调度与电源策略 | 🗓 计划中 |
+| PCI 设备 | 🗓 计划中 |
+| 驱动、VFIO 与 SR-IOV | 🗓 计划中 |
+| 硬件报告 | 🗓 计划中 |
+
+### System
+
+| 能力 | 状态 |
+| --- | --- |
+| 主机信息 | ✅ 已完成 |
+| 时钟读取与设置 | ✅ 已完成 |
+| 通知列表与发送 | ✅ 已完成 |
+| 诊断导出与受保护下载 | ✅ 已完成 |
+| 宿主机命令执行与参数白名单 | ✅ 已完成 |
+| 后台任务 | 🗓 计划中 |
+| 日志访问 | 🗓 计划中 |
+| 计划任务 | 🗓 计划中 |
+| 通知投递确认 | 🗓 计划中 |
+| 重启与关机 | 🗓 计划中 |
+
+</details>
+
+## 架构
+
+Agent 是一个 HTTPS 控制面，前面连接两类后端。远程客户端不直接调用 Docker、
+libvirt 或宿主机工具；每个请求都会经过授权、预检、后端版本绑定，并留下回执。
+
+### Agent 拓扑
+
+![unraid-cli agent 拓扑](docs/diagrams/06-unraid-agent-topology.svg)
+
+### SNI 入口拓扑
+
+公网 TLS 在 SNI 反向代理终止；WAF 是访问 Unraid 服务的唯一路径。可选隧道用于
+没有 IPv6 的网络兜底。
+
+![Unraid SNI 入口拓扑](docs/diagrams/07-unraid-sni-topology.svg)
 
 ## 环境要求
 
@@ -54,23 +214,7 @@
 
 ## 安装
 
-### 插件
-
-构建发布包：
-
-```sh
-make package
-```
-
-在 **Plugins → Install Plugin** 中安装 `dist/unraid-cli.plg`，或直接从已发布地址安装：
-
-```text
-https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/unraid-cli.plg
-```
-
-插件会把服务安装到 `/usr/local/sbin/unraid-agent`，配置放在 `/boot/config/plugins/unraid-cli/`，私有状态放在 `/mnt/user/appdata/unraid-cli/state/`。
-
-### 从源码构建
+在完整能力矩阵完成之前，不发布插件包、tag 或 GitHub Release。当前开发版本从源码运行：
 
 ```sh
 git clone https://github.com/lrvy/unraid-cli.git
@@ -152,9 +296,10 @@ op run lookup "$(cat request.id)"
 make test          # go vet + go test -race
 make build         # 构建两个程序
 make openapi       # 生成 OpenAPI 文档
-make package       # 构建插件和 CLI 发布包
-make package-test  # 验证安装、升级和卸载
 ```
+
+打包和发布以完整能力矩阵为前置条件（见
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#release-gate)），不属于日常开发流程。
 
 项目布局：
 

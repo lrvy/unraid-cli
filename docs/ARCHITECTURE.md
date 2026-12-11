@@ -4,6 +4,12 @@ The contract is `docs/SPEC.md`. This page records the design decisions that keep
 the implementation small, replaceable and ready for Unraid 8, without changing
 the external API promised by the SPEC.
 
+## Topology
+
+![unraid-cli agent topology](diagrams/06-unraid-agent-topology.svg)
+
+![Unraid SNI ingress topology](diagrams/07-unraid-sni-topology.svg)
+
 ## Layers
 
 ```
@@ -68,8 +74,8 @@ design assumptions are deliberately narrow:
 6. **Deprecation path.** Each action carries `introduced_in` / `removed_in`
    metadata; `GET /info` lists deprecated actions and their replacement.
 
-The compatibility matrix lives in the READMEs: OS × API schema × supported
-actions. "Supported" means contract-tested, not merely compiled.
+The capability matrix lives in the READMEs: implementation status by area and
+action. "Supported" means contract-tested, not merely compiled.
 
 ## Scope discipline
 
@@ -94,6 +100,13 @@ its native evidence and its denial path.
 - A fork of an upstream project is allowed only if it replaces a whole layer
   (e.g. a maintained GraphQL client); partial forks that must track upstream
   weekly are rejected.
+
+## Release gate
+
+No tag, plugin package or GitHub release is created until every in-scope action
+has an implementation, simulated acceptance evidence and the required real-NAS
+receipt. The capability matrix in the README is the release checklist; a partial
+catalog is never presented as a release.
 
 ## Iteration plan
 

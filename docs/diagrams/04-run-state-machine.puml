@@ -1,28 +1,28 @@
 @startuml
-title 回执状态：只随证据推进，不因超时重派
-state "pending\n初始回执已落盘" as P
-state "running\n任务已确认启动" as R
-state "succeeded\n所有目标符合完成条件" as S
-state "failed\n有证据确认未完成" as F
-state "partial\n部分目标成功" as T
-state "unknown\n证据不足" as U
-[*] --> P : 首次授权请求持久化
-P --> R : 可关联的启动证据
-P --> S : 同步读回全部完成
-P --> F : 已证实未完成
-P --> T : 同步逐项读回
-P --> U : 派发窗口中断、无法核实
-R --> R : 按原生任务标识观察
-R --> S : 全部核实成功
-R --> F : 全部核实失败
-R --> T : 已成功且其余失败或未知
-R --> U : 无成功项且有未决项
-U --> R : 找回仍在运行的原任务
-U --> S : 补全成功证据
-U --> F : 补全失败证据
-U --> T : 补得部分成功证据
+title Receipt states: transitions require evidence; no redispatch on timeout
+state "pending\nInitial receipt persisted" as P
+state "running\nTask confirmed to have started" as R
+state "succeeded\nAll targets meet completion criteria" as S
+state "failed\nEvidence confirms non-completion" as F
+state "partial\nSome targets succeeded" as T
+state "unknown\nInsufficient evidence" as U
+[*] --> P : first authorized request persisted
+P --> R : start evidence correlated with this run
+P --> S : synchronous readback confirms all targets completed
+P --> F : non-completion confirmed
+P --> T : synchronous per-target readback
+P --> U : interruption during dispatch; outcome unverifiable
+R --> R : observe by native task ID
+R --> S : success verified for all targets
+R --> F : failure verified for all targets
+R --> T : some succeeded; the rest failed or are unknown
+R --> U : no successes and some targets unresolved
+U --> R : original task found still running
+U --> S : missing evidence of success obtained
+U --> F : missing evidence of failure obtained
+U --> T : evidence of partial success obtained
 note bottom of U
-恢复只观察原运行，不重新写入。
-图示为目标语义，非现有后台任务。
+Recovery only observes the original run; it does not repeat the write.
+The diagram describes the intended semantics, not an existing background task.
 end note
 @enduml

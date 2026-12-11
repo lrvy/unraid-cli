@@ -1,30 +1,30 @@
 @startuml
-title 上下文映射：箭头由使用方指向提供方
+title Context map: arrows point from consumer to supplier
 left to right direction
-actor "本机管理员" as admin
-rectangle "插件与本地管理" as install
-rectangle "客户端体验" as cli
-package "网关" {
- rectangle "身份与策略" as policy
- rectangle "动作目录" as catalog
- rectangle "执行与事务" as tx
- rectangle "后端集成" as backend
- rectangle "制品与敏感输入" as artifact
+actor "Local administrator" as admin
+rectangle "Plugin and local administration" as install
+rectangle "Client experience" as cli
+package "Gateway" {
+ rectangle "Identity and policy" as policy
+ rectangle "Action catalog" as catalog
+ rectangle "Execution and transactions" as tx
+ rectangle "Backend integration" as backend
+ rectangle "Artifacts and sensitive input" as artifact
 }
-cloud "官方 GraphQL" as gql
-node "本机管理器 / 引擎" as os
-rectangle "CA / 原生插件管理器" as ca
+cloud "Official GraphQL" as gql
+node "Local managers / engines" as os
+rectangle "CA / native plugin manager" as ca
 admin --> install
-install --> ca : 遵奉清单契约
-install --> policy : 客户：管理授权
-cli --> catalog : 遵奉在线 OpenAPI
-cli --> tx : 遵奉回执契约
-catalog <--> tx : 合作：定义与完成证据
-catalog --> backend : 获取可用能力
-tx --> backend : 客户：派发与读回
-tx --> policy : 逐目标判定
-tx --> artifact : 受限引用
-artifact --> policy : 再授权
-backend --> gql : 防腐层：字段与任务翻译
-backend --> os : 防腐层：稳定标识与读回
+install --> ca : conforms to the manifest contract
+install --> policy : customer: manages grants
+cli --> catalog : conforms to online OpenAPI
+cli --> tx : conforms to the receipt contract
+catalog <--> tx : partnership: definitions and completion evidence
+catalog --> backend : obtains available capabilities
+tx --> backend : customer: dispatch and readback
+tx --> policy : per-target decisions
+tx --> artifact : restricted references
+artifact --> policy : reauthorization
+backend --> gql : anticorruption layer: field and task translation
+backend --> os : anticorruption layer: stable IDs and readback
 @enduml

@@ -1,53 +1,213 @@
 # unraid-cli
 
-[简体中文](README.zh-CN.md) · [Project contract](docs/SPEC.md) · [Action coverage](docs/COVERAGE.md)
+[Chinese](README.zh-CN.md) · [Project contract](docs/SPEC.md) · [Action coverage](docs/COVERAGE.md)
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![Release](https://img.shields.io/github/v/release/lrvy/unraid-cli?include_prereleases&label=release)](https://github.com/lrvy/unraid-cli/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](docs/COVERAGE.md)
 
 Token-scoped remote management for **Unraid 7.4.1+**, with verifiable write receipts.
 
 `unraid-cli` combines a NAS-side service with a Go CLI. It exposes a narrow,
-permission-filtered API for common Unraid operations, so automation can preview a
-change, execute it once, and look up the result after a disconnect. The current
-catalog contains 40 actions across nine domains.
+permission-filtered API for Unraid management, so automation can preview a
+change, execute it once, and look up the result after a disconnect. The target is
+the complete Unraid management surface, exposed as CLI/agent actions; the WebUI is
+a behavioral reference, not a runtime dependency. The current catalog contains 40
+executable actions across nine domains; the matrix below tracks 103 capabilities
+across the same domains. It is the release checklist, not a claim of full
+coverage yet; no tag, package or release is published while any item remains open.
 
 ## Features and status
 
-Status legend: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned.
-“Done” means implemented and covered by the current synthetic test suite; live
-NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
+Status legend: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned. “Done” means implemented and covered by the current synthetic test suite; live NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
 
-| Area | Capabilities | Status |
-| --- | --- | --- |
-| Control plane | Token auth, global/domain policy, action catalog, OpenAPI 3.0.3 | ✅ |
-| Durable execution | Short-lived plans, idempotency keys, per-target receipts, restart lookup | ✅ |
-| Storage | Array status, disks/SMART, parity, pool maintenance | ✅ |
-| Shares | List, config, file listing, access updates | ✅ |
-| Docker | Inspect, start, stop, restart | ✅ |
-| Virtual machines | List, start, stop, snapshot | ✅ |
-| Network | Interfaces, routes, host settings | ✅ |
-| Identity | Users, share access, write-only credential references | ✅ |
-| Software | Plugin inventory/install/remove, OS update check | ✅ |
-| Hardware | Sensors, USB, UPS | ✅ |
-| System | Host info, time, notifications, diagnostics, host exec | ✅ |
-| Local backend | Native adapters for Docker, libvirt, mdcmd, emhttp and host tools | ✅ |
-| Official GraphQL read path | Version probe and `system.info.get` on 7.4.1 | ✅ |
-| Plugin packaging | `.txz`, `.plg`, CA template, SHA-256, install/upgrade/remove test | ✅ |
-| Plugin release assets | Versioned package and checksums published under Releases | ✅ |
-| TLS and service lifecycle | Remote TLS listener, rc script, config file | ✅ |
-| CA listing | Community Applications submission and store review | 🗓 |
-| Live NAS acceptance | Real 7.4.1 host install, key reads/writes and reboot checks | 🚧 |
-| 7.4.1 VM acceptance | QEMU/USB trial install, upgrade, uninstall | 🗓 |
-| GraphQL write paths | Mutations and wider official-API coverage | 🗓 |
-| Settings UI | Local WebUI page for policy and token administration | 🗓 |
-| External handoff | Pending/denied/confirmed external delivery flow | 🗓 |
-| Crash reconciliation and retention | Automatic stale-state reconciliation and cleanup | 🗓 |
-| Docker exec | Non-interactive command execution inside containers | ⬜ |
-| MCP adapter | Optional MCP surface over the same catalog | ⬜ |
-| Declarative IaC | Terraform/Ansible-style desired-state management | ⬜ |
+| Area | ✅ | 🚧 | 🗓 | ⬜ |
+| --- | ---: | ---: | ---: | ---: |
+| Platform | 12 | 1 | 4 | 2 |
+| Storage | 4 | 0 | 7 | 0 |
+| Shares | 4 | 1 | 5 | 0 |
+| Docker | 3 | 0 | 7 | 0 |
+| VM | 3 | 0 | 6 | 0 |
+| Network | 3 | 0 | 6 | 0 |
+| Identity | 3 | 0 | 6 | 0 |
+| Software | 3 | 0 | 4 | 0 |
+| Hardware | 3 | 0 | 6 | 0 |
+| System | 5 | 0 | 5 | 0 |
+
+<details>
+<summary><b>Full capability matrix (103 items)</b></summary>
+
+### Platform
+
+| Capability | Status |
+| --- | --- |
+| Token issuance, rotation, revocation and labels | ✅ Done |
+| Global and per-domain read/write policy | ✅ Done |
+| Action catalog and generated OpenAPI 3.0.3 | ✅ Done |
+| Short-lived preflight plans | ✅ Done |
+| Idempotent dispatch and durable receipts | ✅ Done |
+| Run lookup after restart | ✅ Done |
+| Artifact upload, expiry and permission-checked download | ✅ Done |
+| Write-only credential references | ✅ Done |
+| TLS listener and service lifecycle | ✅ Done |
+| CLI discovery, plan, call and run lookup | ✅ Done |
+| Official GraphQL version probe and `system.info.get` | ✅ Done |
+| Local settings and token administration via CLI | ✅ Done |
+| Release assets and Community Applications listing | 🗓 Planned |
+| Real-NAS install, read/write and reboot acceptance | 🚧 In progress |
+| Unraid 7.4.1 VM install/upgrade/uninstall acceptance | 🗓 Planned |
+| GraphQL mutations and wider official-API coverage | 🗓 Planned |
+| Crash reconciliation and state retention | 🗓 Planned |
+| Optional MCP adapter | ⬜ Not planned |
+| Declarative Terraform/Ansible integration | ⬜ Not planned |
+
+### Storage
+
+| Capability | Status |
+| --- | --- |
+| Array status read | ✅ Done |
+| Array start and stop | 🗓 Planned |
+| Disk slot assignment and unassignment | 🗓 Planned |
+| Disk format and rebuild | 🗓 Planned |
+| Parity check start, stop and status | ✅ Done |
+| Disk inventory and SMART health | ✅ Done |
+| Pool maintenance start and stop | ✅ Done |
+| Boot/config backup | 🗓 Planned |
+| Mover start and stop | 🗓 Planned |
+| TRIM | 🗓 Planned |
+| Disk health alerts | 🗓 Planned |
+
+### Shares
+
+| Capability | Status |
+| --- | --- |
+| Share inventory | ✅ Done |
+| Share config read and update (comment/export/security/allocator) | ✅ Done |
+| File listing inside an authorized share | ✅ Done |
+| File read, edit, upload and download | 🗓 Planned |
+| Background copy and transfer jobs | 🗓 Planned |
+| Share create and delete | 🗓 Planned |
+| Primary/secondary storage and placement policy | 🗓 Planned |
+| SMB export controls | 🚧 In progress |
+| NFS export controls | 🗓 Planned |
+| Per-user share access update | ✅ Done |
+
+### Docker
+
+| Capability | Status |
+| --- | --- |
+| Container inspect | ✅ Done |
+| Container start, stop and restart | ✅ Done |
+| Batch lifecycle with all-or-nothing authorization | ✅ Done |
+| Autostart configuration | 🗓 Planned |
+| Template edit and container recreate | 🗓 Planned |
+| Image update | 🗓 Planned |
+| Network and volume configuration | 🗓 Planned |
+| CPU pinning and limits | 🗓 Planned |
+| Logs, stats and metrics | 🗓 Planned |
+| Container exec | 🗓 Planned |
+
+### VM
+
+| Capability | Status |
+| --- | --- |
+| VM inventory | ✅ Done |
+| VM start and stop | ✅ Done |
+| Snapshot create | ✅ Done |
+| Snapshot list, revert and delete | 🗓 Planned |
+| VM define and clone | 🗓 Planned |
+| Hardware and disk editing | 🗓 Planned |
+| CPU and hotplug settings | 🗓 Planned |
+| Templates and driver/media management | 🗓 Planned |
+| Service, console and metrics | 🗓 Planned |
+
+### Network
+
+| Capability | Status |
+| --- | --- |
+| Interface inventory | ✅ Done |
+| Route inventory | ✅ Done |
+| Host settings read and update | ✅ Done |
+| Address and management-access changes | 🗓 Planned |
+| TLS certificate management | 🗓 Planned |
+| Proxy configuration | 🗓 Planned |
+| SMB/NFS/FTP service controls | 🗓 Planned |
+| VPN and peer configuration | 🗓 Planned |
+| Post-change reachability verification | 🗓 Planned |
+
+### Identity
+
+| Capability | Status |
+| --- | --- |
+| Local user inventory | ✅ Done |
+| Per-user share access update | ✅ Done |
+| Write-only credential intake and expiring reference | ✅ Done |
+| Unix password change | 🗓 Planned |
+| Official API key administration | 🗓 Planned |
+| First-run setup | 🗓 Planned |
+| Single sign-on | 🗓 Planned |
+| Account linking and external authorization | 🗓 Planned |
+| License and entitlement operations | 🗓 Planned |
+
+### Software
+
+| Capability | Status |
+| --- | --- |
+| Installed plugin inventory | ✅ Done |
+| Plugin install and remove from an approved manifest | ✅ Done |
+| Plugin update | 🗓 Planned |
+| Community Applications catalog and deployment | 🗓 Planned |
+| OS update check | ✅ Done |
+| OS upgrade | 🗓 Planned |
+| OS rollback | 🗓 Planned |
+
+### Hardware
+
+| Capability | Status |
+| --- | --- |
+| Sensors | ✅ Done |
+| USB devices | ✅ Done |
+| UPS status and unavailable reason | ✅ Done |
+| Hardware alerts | 🗓 Planned |
+| Process inventory | 🗓 Planned |
+| CPU governor and power policy | 🗓 Planned |
+| PCI devices | 🗓 Planned |
+| Drivers, VFIO and SR-IOV | 🗓 Planned |
+| Hardware report | 🗓 Planned |
+
+### System
+
+| Capability | Status |
+| --- | --- |
+| Host information | ✅ Done |
+| Clock read and set | ✅ Done |
+| Notification list and send | ✅ Done |
+| Diagnostics export and protected download | ✅ Done |
+| Host exec with argv allowlist | ✅ Done |
+| Background tasks | 🗓 Planned |
+| Log access | 🗓 Planned |
+| Schedules | 🗓 Planned |
+| Notification delivery confirmation | 🗓 Planned |
+| Reboot and shutdown | 🗓 Planned |
+
+</details>
+
+## Architecture
+
+The agent is one HTTPS control plane in front of two backend classes. Remote
+clients never call Docker, libvirt or host tools directly; every request is
+authorized, planned, pinned to a backend version and recorded as a receipt.
+
+### Agent topology
+
+![unraid-cli agent topology](docs/diagrams/06-unraid-agent-topology.svg)
+
+### SNI ingress topology
+
+Public TLS terminates at the SNI reverse proxy. The WAF is the only path to the
+Unraid services; the optional tunnel is a fallback for networks without IPv6.
+
+![Unraid SNI ingress topology](docs/diagrams/07-unraid-sni-topology.svg)
 
 ## Requirements
 
@@ -58,26 +218,8 @@ NAS evidence is tracked separately in [`docs/COVERAGE.md`](docs/COVERAGE.md).
 
 ## Install
 
-### Plugin
-
-Build the release artifacts:
-
-```sh
-make package
-```
-
-Install `dist/unraid-cli.plg` through **Plugins → Install Plugin**, or install
-directly from the published URL:
-
-```text
-https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/unraid-cli.plg
-```
-
-The plugin installs the service to `/usr/local/sbin/unraid-agent`, stores its
-configuration in `/boot/config/plugins/unraid-cli/`, and keeps private state in
-`/mnt/user/appdata/unraid-cli/state/`.
-
-### From source
+No plugin package, tag or GitHub release is published until the full capability
+matrix is complete. The current development build runs from source:
 
 ```sh
 git clone https://github.com/lrvy/unraid-cli.git
@@ -162,9 +304,11 @@ Restart with `/etc/rc.d/rc.unraid-cli restart`. The log is at
 make test          # go vet + go test -race
 make build         # build both binaries
 make openapi       # generate the OpenAPI document
-make package       # build the plugin and CLI artifacts
-make package-test  # verify install, upgrade and removal
 ```
+
+Packaging and release are gated on the complete capability matrix (see
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#release-gate)); they are not part
+of the development loop.
 
 Project layout:
 

@@ -1,0 +1,31 @@
+@startuml
+title Unraid SNI ingress topology
+left to right direction
+
+actor "Remote CLI or automation" as client
+cloud "Public DNS / DDNS" as dns
+node "Reverse proxy\nSNI :54321" as lucky
+node "WAF\nHTTP :18080" as waf
+
+node "Unraid host" {
+  component "unraid-agent\nHTTPS :9443" as agent
+  component "WebGUI\nTLS :30443" as web
+  component "Home Assistant\n:8123" as ha
+  component "Vaultwarden\n:4743" as vault
+  component "Media and other\nservices" as other
+}
+
+cloud "Tunnel fallback\n(optional)" as tunnel
+
+client --> dns : TLS SNI
+dns --> lucky
+lucky --> waf : HTTP
+waf --> agent : management API
+waf --> web
+waf --> ha
+waf --> vault
+waf --> other
+client --> tunnel : IPv4 fallback
+tunnel --> agent : management API
+tunnel --> web
+@enduml

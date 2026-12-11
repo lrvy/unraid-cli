@@ -1,28 +1,28 @@
 @startuml
-title 部署与信任边界：三个子系统，两个 Go 程序
+title Deployment and trust boundaries: three subsystems, two Go programs
 left to right direction
-actor "管理员" as admin
-actor "远端用户 / 自动化" as user
-node "客户端主机" {
+actor "Administrator" as admin
+actor "Remote user / automation" as user
+node "Client host" {
  component "CLI\nunraid-cli" as cli
 }
 cloud "Community Applications" as ca
 node "NAS" {
- component "CA 插件\n清单、本地设置页、服务托管" as plugin
- component "网关进程\nunraid-agent" as gateway
- database "本地授权配置" as config
- database "计划、回执、制品" as records
- component "官方 GraphQL" as gql
- node "本机 OS / 原生管理器\nDocker Engine、libvirt、工具" as native
+ component "CA plugin\nManifest, local settings page, service supervision" as plugin
+ component "Gateway process\nunraid-agent" as gateway
+ database "Local authorization configuration" as config
+ database "Plans, receipts, artifacts" as records
+ component "Official GraphQL" as gql
+ node "Local OS / native managers\nDocker Engine, libvirt, tools" as native
 }
-admin --> plugin : 本机授权
-plugin --> ca : 遵奉打包约定
-plugin --> gateway : 安装、启动、停止
-plugin --> config : 管理员设置
-gateway --> config : 读取并复核
-gateway --> records : 派发前持久化
+admin --> plugin : local authorization
+plugin --> ca : conforms to packaging conventions
+plugin --> gateway : installs, starts, stops
+plugin --> config : administrator settings
+gateway --> config : reads and rechecks
+gateway --> records : persists before dispatch
 user --> cli
-cli --> gateway : HTTPS / 受限 Bearer
-gateway --> gql : NAS 端受限官方 Key（目标）
-gateway --> native : 仅获准的本机调用
+cli --> gateway : HTTPS / restricted Bearer token
+gateway --> gql : NAS-side restricted official key (target design)
+gateway --> native : authorized local calls only
 @enduml

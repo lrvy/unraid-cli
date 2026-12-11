@@ -1,0 +1,35 @@
+@startuml
+title unraid-cli agent topology
+left to right direction
+
+actor "Remote user or automation" as user
+component "unraid-cli\nJSON client" as cli
+
+node "Unraid NAS" {
+  component "unraid-agent\nHTTPS + Bearer token" as agent
+  component "Auth and policy" as policy
+  component "Action catalog\nOpenAPI 3.0.3" as catalog
+  component "Plans, runs and receipts" as state
+  component "Artifacts and\ncredential references" as artifacts
+  component "Backend resolver" as resolver
+  database "Private state directory" as disk
+  component "Docker Engine" as docker
+  component "libvirt" as libvirt
+  component "Native tools\nmdcmd, emhttp, smartctl" as native
+  cloud "Official GraphQL API" as graphql
+}
+
+user --> cli
+cli --> agent : HTTPS / Bearer
+agent --> policy : authorize
+agent --> catalog : discover
+agent --> state : persist
+agent --> artifacts : issue reference
+agent --> resolver : select backend
+policy --> disk
+state --> disk
+resolver --> graphql : verified reads
+resolver --> docker : container lifecycle
+resolver --> libvirt : VM lifecycle
+resolver --> native : host operations
+@enduml

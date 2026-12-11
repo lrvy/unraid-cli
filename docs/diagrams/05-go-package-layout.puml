@@ -1,21 +1,21 @@
 @startuml
-title Go 包依赖（目标）：实线为使用，虚线为实现端口
+title Go package dependencies (target design): solid lines denote use, dotted lines denote port implementation
 left to right direction
-[cmd/unraid-agent\n装配与本地命令] as agent
-[cmd/unraid-cli\n客户端入口] as clicmd
-[cli\n远端契约适配] as cli
-[server\nHTTP 适配] as http
-[application\n用例与端口] as app
-[catalog\n动作契约] as cat
-[auth / policy\n认证与授权] as pol
-[plans / runs\n绑定与结果归并] as run
-[artifacts\n受限引用] as art
-[capabilities\n探测快照与解析] as cap
-[backends/graphql\n版本化文档] as gql
-[adapters\n本机实现与替身] as local
-[config / disk\n状态与持久化] as store
+[cmd/unraid-agent\nWiring and local commands] as agent
+[cmd/unraid-cli\nClient entry point] as clicmd
+[cli\nRemote contract adapter] as cli
+[server\nHTTP adapter] as http
+[application\nUse cases and ports] as app
+[catalog\nAction contracts] as cat
+[auth / policy\nAuthentication and authorization] as pol
+[plans / runs\nBindings and result aggregation] as run
+[artifacts\nRestricted references] as art
+[capabilities\nProbe snapshots and resolution] as cap
+[backends/graphql\nVersioned documents] as gql
+[adapters\nLocal implementations and test doubles] as local
+[config / disk\nState and persistence] as store
 clicmd --> cli
-cli --> cat : 读取线上动作模型
+cli --> cat : reads the online action model
 agent --> http
 agent --> local
 agent --> gql
@@ -25,9 +25,9 @@ app --> cat
 app --> run
 app --> art
 app --> cap
-gql ..> app : 实现后端端口
-local ..> app : 实现后端端口
-run --> store : 文件仓储
+gql ..> app : implements the backend port
+local ..> app : implements the backend port
+run --> store : file repositories
 art --> store
-pol --> store : 读取授权状态
+pol --> store : reads authorization state
 @enduml
