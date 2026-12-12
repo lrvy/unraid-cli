@@ -6,7 +6,7 @@ WIN=admin@100.91.194.53
 WKEY=/opt/data/.ssh/windows_ed25519
 GKEY=/opt/data/.ssh/macos_ed25519
 VMX='C:\UnraidLab\unraid-cli-lab.vmx'
-REPO=/opt/data/workspace/personal/unraid-cli
+REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 PORT=22022
 gssh() { ssh -i "$GKEY" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/tmp/gh9 -o ConnectTimeout=10 -p "$PORT" "root@127.0.0.1" "$@"; }
 wssh() { ssh -i "$WKEY" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/tmp/wh9 -o ConnectTimeout=10 "$WIN" "$@"; }

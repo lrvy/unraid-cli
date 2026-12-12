@@ -38,7 +38,7 @@ PATTERNS = {name: re.compile(expr) for name, expr in RULES.items()}
 MAIL = re.compile(rb"(?i)[A-Z0-9._+-]{1,64}@([A-Z0-9.-]+\.[A-Z]{2,})\b")
 PRIVATE_FILES = {".env", ".DS_Store", ".netrc", ".npmrc", ".pypirc", ".aws", ".ssh", ".git", "__pycache__", "id_rsa", "id_ed25519", "id_ecdsa"}
 PRIVATE_SUFFIX = {".token", ".pem", ".key", ".p12", ".pfx", ".log", ".qcow2", ".img", ".pcap", ".pyc"}
-TEXT_SOURCE = {".md", ".go", ".mod", ".sum", ".sh", ".py", ".php", ".js", ".xml", ".plg", ".in",
+TEXT_SOURCE = {".md", ".go", ".mod", ".sum", ".sh", ".py", ".php", ".js", ".xml", ".plg", ".in", ".proto",
                ".page", ".graphql", ".json", ".puml", ".svg", ".default", ".txt", ".yml", ".yaml",
                ".css", ".html", ".csv", ".tsv"}
 TEXT_NAMES = {".gitignore", ".gitattributes", "LICENSE", "Makefile", "rc.unraid-cli"}
@@ -94,6 +94,10 @@ class Audit:
                 self.failures.add(f"{loc}: {name} (matched value withheld)")
         for private in self.private_paths:
             if private and private in data:
+                # Lab helpers under tests/e2e/ may name the checkout they drive;
+                # the repository root itself is not a private path.
+                if private == os.fsencode(ROOT) and loc.startswith("tests/e2e/"):
+                    continue
                 self.failures.add(f"{loc}: local build path (matched value withheld)")
         if email:
             for match in MAIL.finditer(data):
@@ -339,6 +343,7 @@ class Audit:
             targets[dst] = (ROOT / "packaging" / src).read_bytes()
         targets[UI + NOTICES] = goods[NOTICES]
         targets["usr/local/sbin/unraid-agent"] = goods["unraid-agent"]
+        targets["usr/local/sbin/unraid-cli"] = goods["unraid-cli"]
         directories = {str(d) for p in targets for d in PurePosixPath(p).parents if str(d) != "."}
         seen = set()
         with tarfile.open(fileobj=io.BytesIO(goods[pkg]), mode="r:xz") as archive:
