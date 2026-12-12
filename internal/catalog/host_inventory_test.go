@@ -3,7 +3,7 @@ package catalog
 import "testing"
 
 func TestHostInventoryActions(t *testing.T) {
-	for _, id := range []string{"storage.disk.list", "vm.vm.list", "shares.share.list", "software.plugin.list"} {
+	for _, id := range []string{"storage.disk.list", "storage.usage.list", "system.resources.get", "vm.vm.list", "shares.share.list", "software.plugin.list"} {
 		var a Action
 		found := false
 		for _, cand := range Actions {

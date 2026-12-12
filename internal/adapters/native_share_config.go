@@ -862,6 +862,7 @@ func parseShareExport(rule string) (string, map[string]bool, bool) {
 	}
 	return host, out, true
 }
+
 // createdShareMatches reports whether the persisted share cfg carries the
 // values the create form asked for, independent of the live shares table.
 func (n NativeShares) createdShareMatches(id string, expect map[string]string) bool {

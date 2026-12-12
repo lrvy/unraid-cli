@@ -18,7 +18,7 @@ import (
 )
 
 type client struct {
-	output string
+	output      string
 	base, token string
 	http        *http.Client
 	out, err    io.Writer

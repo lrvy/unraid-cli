@@ -31,6 +31,7 @@ func Object(p map[string]Schema, required ...string) Schema {
 
 var Str = Schema{Type: "string"}
 var Number = Schema{Type: "integer"}
+var Float = Schema{Type: "number"}
 var Bool = Schema{Type: "boolean"}
 
 func array(s Schema, max int) Schema {
@@ -69,6 +70,9 @@ func (s Schema) Valid(v any) bool {
 			ok, _ = regexp.MatchString(s.Pattern, x)
 			return ok
 		}
+	case "number":
+		_, ok := v.(float64)
+		return ok
 	case "integer":
 		x, ok := v.(float64)
 		return ok && math.Trunc(x) == x && (s.Minimum == 0 || x >= float64(s.Minimum)) && (s.Maximum == 0 || x <= float64(s.Maximum))
@@ -97,7 +101,6 @@ func (s Schema) Valid(v any) bool {
 	}
 	return true
 }
-
 
 // SummaryOrTitle renders a stable human title from the action ID when the
 // catalog did not set one ("storage.array.status.get" -> "Storage array status").
@@ -184,6 +187,7 @@ func definitions() []Action {
 		{ID: "docker.container.stats.get", Effect: "read", Target: "container", Input: single, Output: stats, Evidence: "Timestamped CPU, memory and network counters from the full container ID", Requires: []string{"docker_socket"}},
 		{ID: "docker.container.size.get", Effect: "read", Target: "container", Input: single, Output: size, Evidence: "Docker Engine inspect writable-layer and root filesystem byte counts for the full ID", Requires: []string{"docker_socket"}},
 		{ID: "system.info.get", Effect: "read", Target: "host", Input: hostInput, Output: info, Evidence: "Host name, agent version, native Unraid release when available, and uptime", Backend: "auto"},
+		{ID: "system.resources.get", Effect: "read", Target: "host", Input: hostInput, Output: Object(map[string]Schema{"cpu_percent": Float, "load1": Float, "load5": Float, "load15": Float, "cores": Number, "memory": Object(map[string]Schema{"total_bytes": Number, "used_bytes": Number, "free_bytes": Number, "available_bytes": Number, "cached_bytes": Number, "swap_total_bytes": Number, "swap_used_bytes": Number}, "total_bytes", "used_bytes")}, "cpu_percent", "cores"), Evidence: "CPU utilization sampled from /proc/stat, load average and memory/swap from /proc/meminfo", Backend: "auto"},
 		{ID: "docker.container.exec", Effect: "exec", Target: "container", Input: Object(map[string]Schema{"target": id, "argv": array(Str, 128), "timeout": {Type: "integer", Minimum: 1, Maximum: 300}}, "target", "argv"), Output: runSchema(result), Preflight: true, Evidence: "Bounded streams and observed exit from the exec instance in the approved container", Requires: []string{"docker_socket"}},
 		{ID: "system.exec.host", Effect: "exec", Target: "host", Input: exec, Output: runSchema(result), Evidence: "Observed exit, bounded stdout/stderr and timeout"},
 	}

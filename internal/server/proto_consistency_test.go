@@ -6,8 +6,8 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	apipb "github.com/lrvy/unraid-cli/internal/apipb"
 	"github.com/lrvy/unraid-cli/internal/adapters"
+	apipb "github.com/lrvy/unraid-cli/internal/apipb"
 )
 
 // The .proto file is the IDL of record; the HTTP bodies are plain JSON structs

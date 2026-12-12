@@ -236,6 +236,7 @@ func domainActions() []Action {
 	}
 	read("storage.disk.list.get", "disk", items(Object(props{"id": name, "device": Str, "smart": obj}, "id", "device", "smart")), "Stable disk ID and SMART report")
 	read("storage.disk.list", "host", items(Object(props{"id": name, "device": Str, "smart": obj}, "id", "device", "smart")), "Stable disk ID and SMART report for every disk")
+	read("storage.usage.list", "host", items(Object(props{"mount": Str, "total_bytes": Number, "used_bytes": Number, "free_bytes": Number, "usage_percent": Float}, "mount", "total_bytes", "used_bytes", "free_bytes", "usage_percent")), "Filesystem size, used and free bytes for array, user, docker and flash mounts")
 	read("storage.parity.status", "host", Object(props{
 		"state":       Str,
 		"state_enum":  Schema{Type: "string", Enum: arrayStateEnum},

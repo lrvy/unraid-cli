@@ -1,13 +1,13 @@
 package cli
 
 import (
-	"unicode/utf8"
 	"bytes"
 	"flag"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 )
 
 // File contents never appear in argv, errors or ordinary command output.

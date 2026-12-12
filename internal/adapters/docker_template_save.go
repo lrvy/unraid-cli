@@ -1,10 +1,10 @@
 package adapters
 
 import (
-	"errors"
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 	"strconv"
 	"strings"

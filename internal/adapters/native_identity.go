@@ -207,7 +207,7 @@ func commitAccess(dir, user string, shares []string, access string) (ref Referen
 			return Reference{}, e
 		}
 		_ = os.RemoveAll(old)
-	} 
+	}
 	published = true
 	parent, e := os.Open(filepath.Dir(dir))
 	if e != nil {

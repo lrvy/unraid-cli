@@ -286,6 +286,8 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 	}
 	id, _ := op.input["target"].(string)
 	switch op.a.ID {
+	case "system.resources.get":
+		return s.System.Resources(ctx)
 	case "storage.array.status.get":
 		f, e := s.Storage.Array(ctx)
 		if e != nil {
@@ -296,6 +298,8 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		return scopedList(ctx, id, s.Storage.Disks, func(d adapters.Disk) string { return d.ID })
 	case "storage.disk.list":
 		return scopedList(ctx, "", s.Storage.Disks, func(d adapters.Disk) string { return d.ID })
+	case "storage.usage.list":
+		return s.Storage.Usage(ctx)
 	case "storage.parity.history.get":
 		return s.Storage.ParityHistory(ctx)
 	case "storage.parity.status":

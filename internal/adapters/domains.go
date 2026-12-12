@@ -39,6 +39,30 @@ type HostInfo struct {
 	Uptime        int64  `json:"uptime_seconds"`
 	Version       string `json:"version"`
 }
+type MemoryUsage struct {
+	TotalBytes     uint64 `json:"total_bytes"`
+	UsedBytes      uint64 `json:"used_bytes"`
+	FreeBytes      uint64 `json:"free_bytes"`
+	AvailableBytes uint64 `json:"available_bytes"`
+	CachedBytes    uint64 `json:"cached_bytes"`
+	SwapTotalBytes uint64 `json:"swap_total_bytes"`
+	SwapUsedBytes  uint64 `json:"swap_used_bytes"`
+}
+type SystemResources struct {
+	CPUPercent float64     `json:"cpu_percent"`
+	Load1      float64     `json:"load1"`
+	Load5      float64     `json:"load5"`
+	Load15     float64     `json:"load15"`
+	Cores      int         `json:"cores"`
+	Memory     MemoryUsage `json:"memory"`
+}
+type DiskUsage struct {
+	Mount        string  `json:"mount"`
+	TotalBytes   uint64  `json:"total_bytes"`
+	UsedBytes    uint64  `json:"used_bytes"`
+	FreeBytes    uint64  `json:"free_bytes"`
+	UsagePercent float64 `json:"usage_percent"`
+}
 type Clock struct {
 	Time time.Time `json:"time"`
 }
@@ -86,6 +110,7 @@ type Storage interface {
 	ApplyNewPerms(ctx context.Context, id string) (Reference, error)
 	HostStorageVersion(ctx context.Context, action string) (string, error)
 	Disks(context.Context, string) (List[Disk], error)
+	Usage(context.Context) (List[DiskUsage], error)
 	PoolVersion(ctx context.Context, action, diskID, pool, operation string) (string, error)
 	PoolStatus(ctx context.Context, action, diskID, pool, operation string) (Fields, error)
 	PoolScheduleVersion(ctx context.Context, action, pool string, schedule PoolSchedule) (string, error)
@@ -255,6 +280,7 @@ type Notifier interface {
 type System interface {
 	SystemManagement
 	Info(context.Context) (HostInfo, error)
+	Resources(context.Context) (SystemResources, error)
 	Versioner
 	Notifier
 	Time(context.Context) (Clock, error)

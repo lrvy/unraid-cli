@@ -45,7 +45,6 @@ type parityStatusBody struct {
 	Corrections int64  `json:"corrections"`
 }
 
-
 // Enum names are the proto enum value identifiers so the JSON body and the
 // IDL stay in lockstep.
 func arrayStateEnumName(raw string) string {

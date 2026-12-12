@@ -81,6 +81,8 @@ var domainCases = []actionCase{
 	{"storage.disk.spindown", M{"target": "serial-1"}, "", "spin"},
 	{"storage.disk.list.get", M{"target": "serial-1"}, `"temperature":35`, "disks"},
 	{"storage.disk.list", M{}, `"temperature":35`, "disks"},
+	{"storage.usage.list", M{}, `"mount":"/mnt/user"`, "usage"},
+	{"system.resources.get", M{}, `"cpu_percent":1.5`, "resources"},
 	{"storage.parity.pause", M{}, "", "changeParity"}, {"storage.parity.resume", M{}, "", "changeParity"},
 	{"storage.parity.history.get", M{}, `"items":[]`, "parityHistory"},
 	{"storage.parity.start", M{}, "", "changeParity"}, {"storage.parity.stop", M{}, "", "changeParity"}, {"storage.parity.status", M{}, `"active":false`, "parity"},

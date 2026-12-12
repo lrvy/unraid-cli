@@ -204,6 +204,10 @@ func (f FakeStorage) Disks(ctx context.Context, id string) (List[Disk], error) {
 	}
 	return out, nil
 }
+func (f FakeStorage) Usage(context.Context) (List[DiskUsage], error) {
+	defer f.locked("usage")()
+	return List[DiskUsage]{Items: []DiskUsage{{Mount: "/mnt/user", TotalBytes: 100, UsedBytes: 40, FreeBytes: 60, UsagePercent: 40}}}, nil
+}
 func (f FakeStorage) Parity(context.Context) (Fields, error) {
 	defer f.locked("parity")()
 	return Fields{maps.Clone(f.ParityState)}, nil
@@ -455,6 +459,17 @@ func (f FakeHardware) UPS(context.Context) (UPS, error) {
 func (f FakeSystem) Info(context.Context) (HostInfo, error) {
 	defer f.locked("info")()
 	return HostInfo{Hostname: f.NetworkConfig["hostname"], Uptime: 60}, nil
+}
+func (f FakeSystem) Resources(context.Context) (SystemResources, error) {
+	defer f.locked("resources")()
+	return SystemResources{
+		CPUPercent: 1.5,
+		Load1:      0.5,
+		Load5:      0.4,
+		Load15:     0.3,
+		Cores:      4,
+		Memory:     MemoryUsage{TotalBytes: 8 << 30, UsedBytes: 1 << 30, FreeBytes: 7 << 30, AvailableBytes: 7 << 30},
+	}, nil
 }
 func (f FakeSystem) Time(context.Context) (Clock, error) {
 	defer f.locked("time")()
