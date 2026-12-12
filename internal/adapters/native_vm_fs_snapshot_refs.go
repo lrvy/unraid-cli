@@ -22,7 +22,7 @@ func (n NativeVMs) fsSnapshotExtraRefs(raw, id, liveDir string) error {
 	dec := xml.NewDecoder(strings.NewReader(raw))
 	for {
 		tok, err := dec.Token()
-		if err == io.EOF && len(stack) == 0 {
+		if errors.Is(err, io.EOF) && len(stack) == 0 {
 			return nil
 		}
 		if err != nil {

@@ -21,7 +21,9 @@ type arrayDisks struct {
 
 type arrayStatusBody struct {
 	State           string     `json:"state"`
+	StateEnum       string     `json:"state_enum"`
 	FSState         string     `json:"fs_state"`
+	FSStateEnum     string     `json:"fs_state_enum"`
 	StartMode       string     `json:"start_mode"`
 	Started         bool       `json:"started"`
 	ConfigValid     bool       `json:"config_valid"`
@@ -32,6 +34,7 @@ type arrayStatusBody struct {
 
 type parityStatusBody struct {
 	State       string `json:"state"`
+	StateEnum   string `json:"state_enum"`
 	Action      string `json:"action"`
 	Active      bool   `json:"active"`
 	Position    int64  `json:"position"`
@@ -40,6 +43,30 @@ type parityStatusBody struct {
 	Elapsed     int64  `json:"elapsed"`
 	Errors      int64  `json:"errors"`
 	Corrections int64  `json:"corrections"`
+}
+
+
+// Enum names are the proto enum value identifiers so the JSON body and the
+// IDL stay in lockstep.
+func arrayStateEnumName(raw string) string {
+	switch raw {
+	case "STARTED", "STOPPED", "NEW_ARRAY", "STARTING", "STOPPING":
+		return "ARRAY_STATE_" + raw
+	}
+	if len(raw) > 6 && raw[:6] == "ERROR:" {
+		return "ARRAY_STATE_ERROR"
+	}
+	return "ARRAY_STATE_UNKNOWN"
+}
+
+func fsStateEnumName(raw string) string {
+	switch raw {
+	case "Started":
+		return "FS_STATE_STARTED"
+	case "Stopped":
+		return "FS_STATE_STOPPED"
+	}
+	return "FS_STATE_UNKNOWN"
 }
 
 func asBool(v string) bool {
@@ -67,7 +94,9 @@ func asInt(f adapters.Fields, key string) (int64, error) {
 func arrayStatusBodyFrom(f adapters.Fields) (arrayStatusBody, error) {
 	var b arrayStatusBody
 	b.State = f.Values["mdState"]
+	b.StateEnum = arrayStateEnumName(b.State)
 	b.FSState = f.Values["fsState"]
+	b.FSStateEnum = fsStateEnumName(b.FSState)
 	b.StartMode = f.Values["startMode"]
 	b.Started = b.State == "STARTED" && b.FSState == "Started"
 	b.ConfigValid = asBool(f.Values["configValid"])
@@ -91,6 +120,7 @@ func arrayStatusBodyFrom(f adapters.Fields) (arrayStatusBody, error) {
 func parityStatusBodyFrom(f adapters.Fields) (parityStatusBody, error) {
 	var b parityStatusBody
 	b.State = f.Values["mdState"]
+	b.StateEnum = arrayStateEnumName(b.State)
 	b.Action = f.Values["mdResyncAction"]
 	for key, dst := range map[string]*int64{
 		"mdResync":     &b.Position,

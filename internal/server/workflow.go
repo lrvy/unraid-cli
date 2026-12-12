@@ -204,7 +204,13 @@ func (s *Server) createPlan(w http.ResponseWriter, ctx context.Context, op opera
 			return
 		}
 		if e != nil || v == "" {
-			fail(w, 502, "backend", "cannot inspect target")
+			// Keep the adapter's own diagnosis: a bare "cannot inspect target"
+			// cannot distinguish a missing dependency from a state mismatch.
+			msg := "cannot inspect target"
+			if e != nil && !errors.Is(e, adapters.ErrNotApplied) {
+				msg += ": " + e.Error()
+			}
+			fail(w, 502, "backend", msg)
 			return
 		}
 		p.Versions[t] = v

@@ -99,3 +99,21 @@ rejecting non-numeric counters.
   should stay a string.
 - Action IDs and error codes are already stable, lowercase and machine-readable
   — those are in good shape.
+
+## IDL
+
+`api/proto/unraid/v1/types.proto` is the IDL of record: enums (`ArrayState`,
+`FsState`, `ShareAccess`, `CredentialKind`) and messages for the structured read
+bodies plus `ActionMeta`. `make proto` regenerates `internal/apipb`.
+
+The HTTP transport stays JSON with plain structs rather than `protojson`,
+because protojson renders `int64` as a decimal **string** (protobuf JSON spec),
+which contradicts the numeric contract this API promises. The generated
+descriptors are therefore used two ways: as the schema of record, and by
+`TestProtoIDLMatchesWireBodies`, which fails if the JSON body and the IDL drift
+in either direction.
+
+Enum fields appear twice on the wire by design: `state` keeps the raw emhttp
+value (`STARTED`) and `state_enum` carries the proto enum identifier
+(`ARRAY_STATE_STARTED`), so neither humans nor generated clients lose
+information.

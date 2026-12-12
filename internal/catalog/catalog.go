@@ -14,6 +14,7 @@ type Schema struct {
 	Properties map[string]Schema `json:"properties,omitempty"`
 	Required   []string          `json:"required,omitempty"`
 	Items      *Schema           `json:"items,omitempty"`
+	Enum       []string          `json:"enum,omitempty"`
 	Pattern    string            `json:"pattern,omitempty"`
 	Minimum    int               `json:"minimum,omitempty"`
 	Maximum    int               `json:"maximum,omitempty"`

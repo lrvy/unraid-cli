@@ -191,7 +191,7 @@ func (n NativeHardware) HardwareReport(ctx context.Context, action string) (Hard
 		depth := 0
 		for {
 			tok, err := dec.Token()
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break
 			}
 			if err != nil {

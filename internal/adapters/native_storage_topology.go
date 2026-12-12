@@ -199,19 +199,22 @@ func (n NativeStorage) prepareTopology(ctx context.Context, action string, in ma
 	switch action {
 	case "storage.array.maintenance_mode.start", "storage.array.new_config":
 		if !t.stopped() {
-			return p, errTarget
+			return p, fmt.Errorf("plan stopped(%q/%q): %w", t.state["mdState"], t.state["fsState"], errTarget)
 		}
 		actual, e = t.ids(t.arrayMember, true)
 		if e != nil {
 			return p, e
 		}
 		if action == "storage.array.new_config" {
-			if t.state["mdState"] == "NEW_ARRAY" || (t.dedicatedBoot && in["preserve_pools"] != true) {
-				return p, errTarget
+			if t.state["mdState"] == "NEW_ARRAY" {
+				return p, fmt.Errorf("plan already NEW_ARRAY: %w", errTarget)
+			}
+			if t.dedicatedBoot && in["preserve_pools"] != true {
+				return p, fmt.Errorf("plan dedicated boot without preserve_pools: %w", errTarget)
 			}
 			b, e := regular(n.adminPath("/boot/config/super.dat"))
 			if e != nil || len(b) == 0 {
-				return p, errTarget
+				return p, fmt.Errorf("plan superblock unreadable (%v, %d bytes): %w", e, len(b), errTarget)
 			}
 			p.metadata = disk.Hash(b)
 			p.params.Set("cmdInit", "Apply")
@@ -239,7 +242,7 @@ func (n NativeStorage) prepareTopology(ctx context.Context, action string, in ma
 		return p, errTarget
 	}
 	if e != nil || !slices.Equal(actual, members) {
-		return p, errTarget
+		return p, fmt.Errorf("plan members mismatch actual=%v members=%v err=%v: %w", actual, members, e, errTarget)
 	}
 	for _, id := range actual {
 		device := t.byID[id].Device
@@ -605,7 +608,11 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 	stable := func(slot string, s slotRecord) bool { return false }
 	if p.before.dedicatedBoot && (p.action == "storage.array.maintenance_mode.start" || p.action == "storage.array.new_config") {
 		boot, previous := now.slots["boot"], p.before.slots["boot"]
-		if !now.dedicatedBoot || boot.FSStatus != previous.FSStatus || boot.PoolUUID != previous.PoolUUID || boot.FSUUID != previous.FSUUID {
+		// cmdInit rewrites the superblock, so the boot pool identifiers it
+		// carried are gone afterwards; only the mount state must survive.
+		identifiers := p.action == "storage.array.maintenance_mode.start" &&
+			(boot.PoolUUID != previous.PoolUUID || boot.FSUUID != previous.FSUUID)
+		if !now.dedicatedBoot || boot.FSStatus != previous.FSStatus || identifiers {
 			return nil, errTarget
 		}
 	}
@@ -650,7 +657,7 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 		// cmdInit clears the superblock; emhttpd reports NEW_ARRAY, which is a
 		// stopped array without a config, so stopped() cannot apply here.
 		if now.state["mdState"] != "NEW_ARRAY" {
-			return nil, errTarget
+			return nil, fmt.Errorf("readback state %q: %w", now.state["mdState"], errTarget)
 		}
 		path := n.adminPath("/boot/config/super.dat")
 		digest := "absent"
@@ -665,7 +672,7 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 			return nil, e
 		}
 		if digest == p.metadata {
-			return nil, errTarget
+			return nil, fmt.Errorf("readback superblock unchanged: %w", errTarget)
 		}
 		r["super_digest"] = digest
 		// cmdInit wipes both the superblock and the disk.cfg assignments, so the
@@ -674,7 +681,7 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 		_ = in["preserve_array"]
 		for name, s := range now.slots {
 			if now.arrayMember(s) && s.ID != "" && p.before.slots[name].ID != s.ID {
-				return nil, errTarget
+				return nil, fmt.Errorf("readback slot %s id drift: %w", name, errTarget)
 			}
 		}
 		// cmdInit clears every live slot id, so the assignment comparison skips

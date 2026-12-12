@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"io"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -73,6 +73,6 @@ func (c client) listActions(args []string) ([]byte, error) {
 		}
 		out = append(out, info)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	slices.SortFunc(out, func(a, b actionInfo) int { return strings.Compare(a.ID, b.ID) })
 	return json.Marshal(out)
 }

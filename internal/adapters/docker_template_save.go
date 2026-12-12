@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"errors"
 	"bytes"
 	"context"
 	"encoding/xml"
@@ -120,7 +121,7 @@ func templateNodes(data []byte, name string, wanted map[templateField]bool) (map
 	for {
 		offset := int(dec.InputOffset())
 		token, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

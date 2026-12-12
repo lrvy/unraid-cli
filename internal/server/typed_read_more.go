@@ -2,6 +2,7 @@ package server
 
 import (
 	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,7 +19,7 @@ type sensorItem struct {
 type sensorsBody struct {
 	Items     []sensorItem `json:"items"`
 	Available bool         `json:"available"`
-	Reason    string       `json:"reason,omitempty"`
+	Reason    string       `json:"reason"`
 }
 
 // sensorsBodyFrom turns the flat "hwmonX/temp1_input" table into typed rows.
@@ -126,6 +127,6 @@ func usageBodyFrom(f adapters.Fields) (vmUsageBody, error) {
 	for _, item := range blocks {
 		b.Block = append(b.Block, *item)
 	}
-	sort.Slice(b.Block, func(i, j int) bool { return b.Block[i].Index < b.Block[j].Index })
+	slices.SortFunc(b.Block, func(a, b vmBlockCounter) int { return a.Index - b.Index })
 	return b, nil
 }

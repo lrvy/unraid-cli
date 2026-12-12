@@ -136,7 +136,7 @@ func readDockerLogs(r io.Reader, tty bool, limit int) (ContainerLogs, error) {
 	var truncated bool
 	for {
 		_, err := io.ReadFull(r, header[:])
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

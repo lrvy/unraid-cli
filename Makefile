@@ -21,5 +21,10 @@ test:
 openapi:
 	go run ./cmd/unraid-agent --openapi > openapi.json
 
+# Regenerate the API types from api/proto (protoc + protoc-gen-go required).
+proto:
+	protoc --proto_path=api/proto --go_out=. --go_opt=module=github.com/lrvy/unraid-cli \
+		api/proto/unraid/v1/types.proto
+
 version:
 	@echo $(VERSION)

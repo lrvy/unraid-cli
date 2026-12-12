@@ -19,7 +19,11 @@ func (s *Server) version(ctx context.Context, op operation, key string, before m
 	if catalog.StorageTopologyAction(op.a.ID) {
 		version, e := s.Storage.TopologyVersion(ctx, op.a.ID, op.input)
 		if e != nil || version == "" {
-			return "", errors.New("native storage participants changed or unavailable")
+			msg := "native storage participants changed or unavailable"
+			if e != nil {
+				msg += ": " + e.Error()
+			}
+			return "", errors.New(msg)
 		}
 		return s.Backend + ":" + version, nil
 	}

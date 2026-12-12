@@ -216,7 +216,9 @@ func domainActions() []Action {
 	names := items(Str)
 	read("storage.array.status.get", "host", Object(props{
 		"state":            Str,
+		"state_enum":       Schema{Type: "string", Enum: arrayStateEnum},
 		"fs_state":         Str,
+		"fs_state_enum":    Schema{Type: "string", Enum: fsStateEnum},
 		"start_mode":       Str,
 		"started":          Bool,
 		"config_valid":     Bool,
@@ -235,6 +237,7 @@ func domainActions() []Action {
 	read("storage.disk.list.get", "disk", items(Object(props{"id": name, "device": Str, "smart": obj}, "id", "device", "smart")), "Stable disk ID and SMART report")
 	read("storage.parity.status", "host", Object(props{
 		"state":       Str,
+		"state_enum":  Schema{Type: "string", Enum: arrayStateEnum},
 		"action":      Str,
 		"active":      Bool,
 		"position":    Number,
@@ -482,6 +485,15 @@ func (a Action) ValidScope(key string) bool {
 	return ok && targetSchema(a.Target).Valid(v)
 }
 func boolPtr(b bool) *bool { return &b }
+
+
+var arrayStateEnum = []string{
+	"ARRAY_STATE_UNKNOWN", "ARRAY_STATE_STARTED", "ARRAY_STATE_STOPPED",
+	"ARRAY_STATE_NEW_ARRAY", "ARRAY_STATE_STARTING", "ARRAY_STATE_STOPPING",
+	"ARRAY_STATE_ERROR",
+}
+
+var fsStateEnum = []string{"FS_STATE_UNKNOWN", "FS_STATE_STARTED", "FS_STATE_STOPPED"}
 
 func (a Action) domainTargets(m M) ([]string, error) {
 	if a.ID == IgnoredReleaseClear {

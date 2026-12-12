@@ -2,7 +2,10 @@
 
 package adapters
 
-import "syscall"
+import (
+	"errors"
+	"syscall"
+)
 
 type shareJobFD int
 
@@ -26,7 +29,7 @@ func (fd shareJobFD) signal(sig syscall.Signal) error {
 func (fd shareJobFD) terminate() error { return fd.signal(syscall.SIGTERM) }
 func (fd shareJobFD) exited() (bool, error) {
 	err := fd.signal(0)
-	if err == syscall.ESRCH {
+	if errors.Is(err, syscall.ESRCH) {
 		return true, nil
 	}
 	return false, err

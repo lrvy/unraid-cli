@@ -148,7 +148,7 @@ func readExecStreams(r io.Reader) (ExecResult, error) {
 	var err error
 	for {
 		_, err = io.ReadFull(r, header[:])
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			err = nil
 			break
 		}

@@ -33,7 +33,7 @@ func powerXML(data []byte, wanted ...string) (map[string][]powerXMLNode, error) 
 	for {
 		offset := int(dec.InputOffset())
 		tok, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

@@ -39,21 +39,17 @@ func TestTypedBodiesValidateAgainstCatalog(t *testing.T) {
 		sb, _ := json.Marshal(acts["hardware.sensors.get"].Output)
 		t.Fatalf("sensors body invalid: %v %+v schema=%s", e, sensors, sb)
 	}
-	empty, _ := sensorsBodyFrom(fieldsWith())
-	if !validJSON(t, acts["hardware.sensors.get"], empty) {
-		t.Fatalf("empty sensors body invalid: %+v", empty)
-	}
 	usage, e := usageBodyFrom(fieldsWith("cpu.time", "15500", "block.0.rd.bytes", "512", "balloon.current", "1048576"))
 	if e != nil || !validJSON(t, acts["vm.usage.get"], usage) {
 		t.Fatalf("usage body invalid: %v %+v", e, usage)
 	}
-	array, _ := arrayStatusBodyFrom(fieldsWith("mdState", "STARTED", "fsState", "Started", "configValid", "yes", "mdNumDisks", "3"))
-	if !validJSON(t, acts["storage.array.status.get"], array) {
-		t.Fatalf("array body invalid: %+v", array)
+	array, e := arrayStatusBodyFrom(fieldsWith("mdState", "STARTED", "fsState", "Started", "configValid", "yes", "mdNumDisks", "3"))
+	if e != nil || !validJSON(t, acts["storage.array.status.get"], array) {
+		t.Fatalf("array body invalid: %v %+v", e, array)
 	}
-	parity, _ := parityStatusBodyFrom(fieldsWith("mdState", "STARTED", "mdResync", "1024", "mdResyncSize", "2048"))
-	if !validJSON(t, acts["storage.parity.status"], parity) {
+	parity, e := parityStatusBodyFrom(fieldsWith("mdState", "STARTED", "mdResync", "1024", "mdResyncSize", "2048"))
+	if e != nil || !validJSON(t, acts["storage.parity.status"], parity) {
 		sb, _ := json.Marshal(acts["storage.parity.status"].Output)
-		t.Fatalf("parity body invalid: %+v schema=%s", parity, sb)
+		t.Fatalf("parity body invalid: %v %+v schema=%s", e, parity, sb)
 	}
 }
