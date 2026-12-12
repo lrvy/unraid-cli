@@ -64,6 +64,15 @@ func (n *NativeIdentity) ShareAccess(ctx context.Context, user string, shares []
 
 // Stage a complete sibling directory. Fail closed on unsupported filesystems,
 // missing targets, symlinks, non-regular entries, or a changed source snapshot.
+// fatDirectory reports the FAT magic of the filesystem holding path.
+func fatDirectory(path string) bool {
+	var fs syscall.Statfs_t
+	if syscall.Statfs(path, &fs) != nil {
+		return false
+	}
+	return fs.Type == 0x4d44
+}
+
 func commitAccess(dir, user string, shares []string, access string) (ref Reference, err error) {
 	// Before the one publish syscall no target file has been changed. Errors
 	// after publication (such as a parent fsync failure) remain ambiguous.
@@ -182,8 +191,23 @@ func commitAccess(dir, user string, shares []string, access string) (ref Referen
 		return Reference{}, e
 	}
 	if e = disk.Exchange(dir, stage); e != nil {
-		return Reference{}, e
-	}
+		// FAT boot media cannot exchange two directories atomically. Fall back
+		// to a guarded two-step swap; the readback below still verifies every
+		// changed file, and a failed second rename restores the original.
+		if !fatDirectory(filepath.Dir(dir)) {
+			return Reference{}, e
+		}
+		old := dir + ".cli-old"
+		_ = os.RemoveAll(old)
+		if e = os.Rename(dir, old); e != nil {
+			return Reference{}, e
+		}
+		if e = os.Rename(stage, dir); e != nil {
+			_ = os.Rename(old, dir)
+			return Reference{}, e
+		}
+		_ = os.RemoveAll(old)
+	} 
 	published = true
 	parent, e := os.Open(filepath.Dir(dir))
 	if e != nil {

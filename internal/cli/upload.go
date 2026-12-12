@@ -1,12 +1,13 @@
 package cli
 
 import (
+	"unicode/utf8"
+	"bytes"
 	"flag"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"unicode/utf8"
 )
 
 // File contents never appear in argv, errors or ordinary command output.
@@ -39,6 +40,13 @@ func (c client) putFile(args []string, credential bool) ([]byte, error) {
 		const limit = 64 << 10
 		secret, err := io.ReadAll(io.LimitReader(f, limit+1))
 		if err != nil || len(secret) == 0 || len(secret) > limit || !utf8.Valid(secret) {
+			return nil, usage("expected a nonempty UTF-8 credential of at most 64 KiB")
+		}
+		// Credential files are usually written with a trailing newline; a
+		// password itself can never end in one, so drop a single terminator.
+		secret = bytes.TrimSuffix(secret, []byte("\n"))
+		secret = bytes.TrimSuffix(secret, []byte("\r"))
+		if len(secret) == 0 {
 			return nil, usage("expected a nonempty UTF-8 credential of at most 64 KiB")
 		}
 		return c.do("POST", "/credentials", map[string]string{"secret": string(secret), "action": *action, "target": *target}, "")
