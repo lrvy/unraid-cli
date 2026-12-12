@@ -23,7 +23,25 @@ The working tree on `dev/native-domain-coverage` was rebuilt and re-run on the i
 
 The isolated VM has no flash device: internal boot keeps the license state without a USB stick, and the safety rules for this lab forbid USB passthrough. emhttpd therefore reports `regTy="Flash device error"`, `flashGUID=""` and refuses `cmdStart` with `no registration key`, so **positive running-array rows remain open by environment design**, not by code state. They are: `storage.array.start` normal mode, running-array parity and mover operations, array-backed DockerMan service persistence, SHFS reads/writes on an active array, and the corresponding `run.py` active share phase. Verifying them needs a disposable, licensed guest.
 
-The stopped-array rows, the private-namespace share file/slot suites and every non-array domain are unaffected; their earlier evidence in this document stands.
+The stopped-array rows, the private-namespace share file/slot suites and every non-array domain are unaffected; their earlier evidence in this document stands. A licensed trial guest (below) later closed the running-array gap.
+
+## Running-array re-verification on the 2026-12-12 trial guest
+
+A second disposable guest closed the running-array gap above. It is a VMware VM on a separate Windows host with the physical SanDisk Ultra USB flash passed through (`flashGUID="0781-5596-0001-150927118340"`, serial `4C530001150927118340`), so the trial key issued by the Unraid account app installed normally (`regTy="Trial"`, `Trial.key` SHA-256 `600b3f9fde13764f262c3b1dba75da33a55ab1b3238094d88daeecd74db85a69`). The guest runs Unraid 7.4.1, kernel `6.18.64-Unraid`, with an 8 GB VMware data disk assigned as `disk1` and formatted XFS (`/dev/md1p1` → `/mnt/disk1`).
+
+| Gate | Command (in guest) | Result |
+| --- | --- | --- |
+| Running-array lifecycle | `UNRAID_ARRAY_LIFECYCLE_E2E=1 bash tests/e2e/native/storage-array-lifecycle.sh` | `ARRAY_LIFECYCLE_PASS` — normal start through emhttp and the md driver with disk1 XFS mounted, stop with disk1 unmounted, maintenance start with disk1 unmounted and the dedicated boot partition still mounted; every receipt is re-read through `run lookup` and compared byte for byte |
+| Nine-domain read/write matrix | CLI against the installed plugin, 23 actions | 26 PASS / 0 FAIL / 3 SKIP — system, storage, network, shares, docker, vm, software, hardware and identity reads and writes; every write is read back and restored, `share.cfg`/`disk.cfg`/`ident.cfg` end byte-identical |
+| Slot assignment on an empty slot | `storage.disk.slot.assign` for `disk1` | `succeeded`; `disk.cfg` carries `diskId.0`, `mdNumDisks=1` |
+| Format through the agent | `storage.disk.format` for `disk1` target | `succeeded`; `sdb1` created, `md1p1` mounted as XFS |
+
+Two adapter defects were found by this environment and fixed in the candidate:
+
+1. `storage.disk.slot.assign` failed with `missing or invalid native target` for any slot emhttpd had not listed yet. `disks.ini` only contains configured slots (a production 7.4.1 host lists six blocks for three data disks), so the first assignment on an empty slot could never resolve its emcmd index. The adapter now synthesizes the fixed Unraid slot record (`parity`→0, `disk1`–`disk28`→1–28, `parity2`→29) for assign actions.
+2. Starting an array without parity was refused: empty parity slots appear as `DISK_NP_DSBL`, which Unraid counts in `mdNumDisabled`/`mdNumInvalid`. The start and maintenance preflights now inspect slots instead of the counters — a slot blocks the start only when it carries an id or saved id and its status is not `DISK_OK`, so real missing, disabled or invalid disks are still denied.
+
+Environment limits on this guest, all outside the candidate: no Docker daemon and no libvirt, so the docker and vm reads are skipped while their settings writes are exercised; the Guest's `/boot/config/plugins/dynamix.my.servers/` carries no GraphQL API key, so `identity.apikeys` writes stay unavailable (the probe correctly hides them). `user_shares` is written and read back through the native encoding (`yes`→`e`, `no`→`-` in `share.cfg`).
 
 ## Inventory reconciliation
 

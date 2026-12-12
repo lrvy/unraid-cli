@@ -5,23 +5,33 @@ umask 077
 [[ ${UNRAID_ARRAY_LIFECYCLE_E2E:-} == 1 && $EUID == 0 ]]
 : "${UNRAID_NATIVE_CLI:?}" "${UNRAID_NATIVE_URL:?}" "${UNRAID_NATIVE_TOKEN_FILE:?}" "${SSL_CERT_FILE:?}"
 [[ $UNRAID_NATIVE_URL =~ ^https://127\.0\.0\.1:[0-9]+$ && -f $UNRAID_NATIVE_TOKEN_FILE && -f $SSL_CERT_FILE ]]
+# Identity of the disposable guest; defaults match the original lab image.
+BOOT_DISK=${TEST_BOOT_DISK:-/dev/nvme0n1}
+BOOT_SERIAL=${TEST_BOOT_SERIAL:-DEVBOOT1}
+SPARE_DISK=${TEST_SPARE_DISK-/dev/sda}
+SPARE_SERIAL=${TEST_SPARE_SERIAL:-DEVDATA1}
+ARRAY_DISK=${TEST_ARRAY_DISK:-/dev/sdc}
+ARRAY_SERIAL=${TEST_ARRAY_SERIAL:-CLIDATA2}
 grep -qx 'version="7.4.1"' /etc/unraid-version
 [[ $(uname -r) == *-Unraid && $(findmnt -no SOURCE -T /boot) == flash/boot ]]
-[[ $(lsblk -dnro SERIAL /dev/nvme0n1) == DEVBOOT1 && $(lsblk -dnro SERIAL /dev/sda) == DEVDATA1 ]]
-[[ $(lsblk -dnro SERIAL /dev/sdc) == CLIDATA2 ]]
+[[ $(lsblk -dnro SERIAL "$BOOT_DISK") == "$BOOT_SERIAL" ]]
+if [[ -n $SPARE_DISK ]]; then
+    [[ $(lsblk -dnro SERIAL "$SPARE_DISK") == "$SPARE_SERIAL" ]]
+fi
+[[ $(lsblk -dnro SERIAL "$ARRAY_DISK") == "$ARRAY_SERIAL" ]]
 cli() { "$UNRAID_NATIVE_CLI" --json --server "$UNRAID_NATIVE_URL" --token-file "$UNRAID_NATIVE_TOKEN_FILE" "$@"; }
 # Verify no additional array or pool member can be brought online by a host grant.
 members() {
-    php -r '
+    BOOT_DEV=$(basename "$BOOT_DISK") ARRAY_DEV=$(basename "$ARRAY_DISK") ARRAY_SERIAL=$ARRAY_SERIAL php -r '
     $rows=parse_ini_file("/var/local/emhttp/disks.ini",true,INI_SCANNER_RAW);
     if (!is_array($rows) || !$rows) exit(1);
     $named=array_column($rows,null,"name");
     if (count($named)!==count($rows)) exit(1);
     $rows=$named;
     if (($rows["boot"]["bootPool"]??"")!=="dedicated" ||
-        $rows["boot"]["device"]!=="nvme0n1" || $rows["flash"]["id"]!==$rows["boot"]["id"]) exit(1);
+        $rows["boot"]["device"]!==getenv("BOOT_DEV") || $rows["flash"]["id"]!==$rows["boot"]["id"]) exit(1);
     $disk=$rows["disk1"]??[];
-    if (($disk["type"]??"")!=="Data" || $disk["device"]!=="sdc" || !str_ends_with($disk["id"],"_CLIDATA2") ||
+    if (($disk["type"]??"")!=="Data" || $disk["device"]!==getenv("ARRAY_DEV") || !str_ends_with($disk["id"],"_".getenv("ARRAY_SERIAL")) ||
         $disk["idSb"]!==$disk["id"] || $disk["status"]!=="DISK_OK" || $disk["fsType"]!=="xfs") exit(1);
     foreach ($rows as $name=>$r) {
         if (in_array($name,["boot","flash","disk1"],true)) continue;

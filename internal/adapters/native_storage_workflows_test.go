@@ -139,7 +139,8 @@ func TestArrayRefusesUnsafeOrUnverifiableJobs(t *testing.T) {
 		{false, strings.ReplaceAll(started, "mdResyncPos=0", ""), readyDisk},
 		{true, strings.ReplaceAll(stopped, "check P", "recon P"), readyDisk},
 		{true, strings.ReplaceAll(stopped, "check P", "clear"), readyDisk},
-		{true, strings.ReplaceAll(stopped, "mdNumInvalid=0", "mdNumInvalid=1"), readyDisk},
+		{true, stopped, strings.ReplaceAll(readyDisk, "status=DISK_OK", "status=DISK_DSBL")},
+		{true, stopped, strings.ReplaceAll(readyDisk, "status=DISK_OK", "status=DISK_INVALID")},
 		{true, strings.ReplaceAll(stopped, "sbClean=yes", "sbClean=no"), readyDisk},
 		{true, stopped, readyDisk + "[cache]\ntype=Cache\nstatus=DISK_NP_MISSING\n"},
 		{true, stopped, strings.ReplaceAll(readyDisk, "fsType=xfs", "fsType=luks:xfs\nluksState=2")},
@@ -245,5 +246,18 @@ func TestNativeParityHistory(t *testing.T) {
 	n.historyLog = filepath.Join(filepath.Dir(path), "unmounted", "parity-checks.log")
 	if _, err = n.ParityHistory(t.Context()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("mistook missing directory for empty history: %v", err)
+	}
+}
+
+// A parity slot that was never assigned appears as DISK_NP_DSBL and must not
+// block starting a parity-less array.
+func TestArrayStartsWithEmptyDisabledParity(t *testing.T) {
+	dir := t.TempDir()
+	n := NativeStorage{arrayINI: filepath.Join(dir, "var.ini"), disksINI: filepath.Join(dir, "disks.ini"), tool: mockTool(t)}
+	fixtureFile(t, n.disksINI, readyDisk+"[parity]\ntype=Parity\nstatus=DISK_NP_DSBL\n")
+	fixtureFile(t, n.arrayINI, "mdState=STOPPED\nfsState=Stopped\n"+strings.ReplaceAll(readyArray, "mdNumInvalid=0", "mdNumInvalid=1"))
+	v, err := n.HostStorageVersion(t.Context(), "storage.array.start")
+	if err != nil || v == "" {
+		t.Fatal("empty disabled parity blocked start:", err)
 	}
 }

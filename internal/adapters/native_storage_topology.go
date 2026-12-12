@@ -21,6 +21,35 @@ func (s slotRecord) protected() bool {
 	return s.Type == "Boot" || s.Type == "Flash" || s.Name == "flash" || s.Boot != "" && s.Boot != "no"
 }
 func (s slotRecord) array() bool { return s.Type == "Data" || s.Type == "Parity" }
+
+// blocked reports whether a configured slot points at a disk that cannot be
+// brought online. Empty slots that emhttp marks DISK_NP or DISK_NP_DSBL carry
+// no disk and start like unused slots.
+func (t topologyState) blocked() bool {
+	for _, s := range t.slots {
+		if (s.ID != "" || s.SavedID != "") && s.Status != "DISK_OK" {
+			return true
+		}
+	}
+	return false
+}
+
+// canonicalArraySlot returns the record for an array slot that emhttpd has not
+// listed yet, using the fixed Unraid slot numbering.
+func canonicalArraySlot(name string) (slotRecord, bool) {
+	switch {
+	case name == "parity":
+		return slotRecord{Name: name, Type: "Parity", Index: "0"}, true
+	case name == "parity2":
+		return slotRecord{Name: name, Type: "Parity", Index: "29"}, true
+	case strings.HasPrefix(name, "disk"):
+		n, err := strconv.Atoi(strings.TrimPrefix(name, "disk"))
+		if err == nil && n >= 1 && n <= 28 {
+			return slotRecord{Name: name, Type: "Data", Index: strconv.Itoa(n)}, true
+		}
+	}
+	return slotRecord{}, false
+}
 func (s slotRecord) pool() string {
 	if s.Type != "Cache" {
 		return ""
@@ -193,7 +222,7 @@ func (n NativeStorage) prepareTopology(ctx context.Context, action string, in ma
 				p.params.Set("preserveCache", "yes")
 			}
 		} else {
-			if !slices.Contains([]string{"STOPPED", "STARTED"}, t.state["mdState"]) || t.state["configValid"] != "yes" || t.state["mdNumDisabled"] != "0" || t.state["mdNumMissing"] != "0" || t.state["mdNumInvalid"] != "0" || strings.HasPrefix(t.state["mdResyncAction"], "recon") || strings.HasPrefix(t.state["mdResyncAction"], "clear") {
+			if !slices.Contains([]string{"STOPPED", "STARTED"}, t.state["mdState"]) || t.state["configValid"] != "yes" || t.blocked() || t.state["mdNumMissing"] != "0" || strings.HasPrefix(t.state["mdResyncAction"], "recon") || strings.HasPrefix(t.state["mdResyncAction"], "clear") {
 				return p, errTarget
 			}
 			p.params.Set("startMode", "Maintenance")
@@ -289,6 +318,14 @@ func (n NativeStorage) prepareSlot(p *topologyPlan, in map[string]any) ([]string
 		p.slot = in["slot"].(string)
 	}
 	slot, ok := t.slots[p.slot]
+	if !ok && strings.HasSuffix(p.action, ".assign") {
+		// emhttpd lists only configured slots; an empty canonical slot can
+		// still be assigned through the same emcmd path.
+		if s, known := canonicalArraySlot(p.slot); known {
+			t.slots[p.slot] = s
+			slot, ok = s, true
+		}
+	}
 	if !ok || slot.protected() || pool && slot.pool() != p.target || !pool && !slot.array() {
 		return nil, errTarget
 	}

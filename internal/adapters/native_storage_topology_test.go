@@ -493,3 +493,27 @@ func TestStorageTopologyPoolSlotIndexShift(t *testing.T) {
 		f.rows[tc.name][tc.field] = old
 	}
 }
+
+// A never-configured array only lists the slots emhttpd knows about, so
+// assigning the first disk to an unlisted canonical slot must still work.
+func TestStorageTopologyAssignEmptySlot(t *testing.T) {
+	f := newStorageLayout(t)
+	delete(f.rows, "disk3")
+	f.save()
+	in := map[string]any{"slot": "disk3", "target": "available", "members": []any{"available"}, "confirm": true}
+	keys, _, e := topologyRequest("storage.disk.slot.assign", in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	gen, e := f.n.TopologyVersion(t.Context(), "storage.disk.slot.assign", in)
+	if e != nil {
+		t.Fatal("unlisted slot rejected:", e)
+	}
+	f.expect = url.Values{"changeDevice": {"apply"}, "slotId.3": {"available"}}
+	f.update = func() { f.slot("disk3", "Data", 3, "available", "sdf") }
+	ctx := WithGrant(t.Context(), "storage.disk.slot.assign", keys)
+	r, e := f.n.ChangeTopology(ctx, "storage.disk.slot.assign", in, gen)
+	if e != nil || f.writes != 1 || r.Values["assigned_id"] != "available" {
+		t.Fatal("assign into unlisted slot", r, e, f.writes)
+	}
+}

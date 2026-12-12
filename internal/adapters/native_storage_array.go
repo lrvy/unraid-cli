@@ -75,7 +75,7 @@ func (n NativeStorage) inspectArray(start bool) (storageCheck, error) {
 	if !check.done {
 		if start {
 			if state["configValid"] != "yes" || state["sbClean"] != "yes" ||
-				state["mdNumMissing"] != "0" || state["mdNumInvalid"] != "0" || state["mdNumDisabled"] != "0" ||
+				state["mdNumMissing"] != "0" ||
 				strings.HasPrefix(state["mdResyncAction"], "recon") || strings.HasPrefix(state["mdResyncAction"], "clear") {
 				return check, errTarget
 			}
@@ -151,7 +151,9 @@ func (n NativeStorage) moverRunning() (bool, error) {
 func slotReady(state, row map[string]string) bool {
 	// DISK_NP is an unused slot. Missing, disabled and replacement slots
 	// appear separately in disks.ini and can require user confirmation.
-	if row["status"] == "DISK_NP" && row["id"] == "" && row["idSb"] == "" {
+	// An empty slot that emhttp marks disabled still carries no disk, so it
+	// starts exactly like an unused slot.
+	if (row["status"] == "DISK_NP" || row["status"] == "DISK_NP_DSBL") && row["id"] == "" && row["idSb"] == "" {
 		return true
 	}
 	if row["status"] != "DISK_OK" || row["id"] == "" || row["device"] == "" {
