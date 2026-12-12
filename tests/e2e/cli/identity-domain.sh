@@ -30,6 +30,8 @@ echo "array: $(mdstate)"
 sleep 1
 
 echo "== users =="
+# Leftovers from an interrupted run would make users.create fail.
+apply identity.users.delete '{"target":"clitest","confirm":true}' >/dev/null 2>&1 || true
 printf 'pass-%s\n' "$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')" > "$W/pw1"; chmod 600 "$W/pw1"
 REF=$($CLI --json --server https://127.0.0.1:9443 --token-file "$W/t" credential put --file "$W/pw1" --action identity.users.create --target user:clitest 2>&1 | jq -r .ref)
 echo "credential ref: $REF"
