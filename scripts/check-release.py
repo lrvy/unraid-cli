@@ -281,7 +281,7 @@ class Audit:
     def artifacts(self):
         dist = self.args.dist
         version = run("make", "-s", "version").decode().strip()
-        if not re.fullmatch(r"v\d+\.\d+\.\d+", version):
+        if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\d*)?", version):
             raise ValueError("invalid version")
         pkg = f"unraid-cli-{version[1:]}-x86_64-1.txz"
         required = {pkg, "unraid-agent", "unraid-cli", "unraid-cli.plg", "unraid-cli-ca.xml", NOTICES}
