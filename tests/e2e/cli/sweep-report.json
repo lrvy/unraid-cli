@@ -1,0 +1,2721 @@
+{
+    "generated": "2026-12-11T19:01:58-08:00",
+    "actions": 300,
+    "summary": {
+        "write:hidden": 27,
+        "exec:hidden": 5,
+        "read:hidden": 9,
+        "write:refused-input": 134,
+        "read:refused-input": 21,
+        "read:http-502": 5,
+        "read:ok": 31,
+        "write:ok": 19,
+        "write:http-502": 23,
+        "exec:http-502": 11,
+        "exec:refused-input": 9,
+        "exec:ok": 5,
+        "external:ok": 1
+    },
+    "results": {
+        "docker.autostart.update": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.create": {
+            "effect": "write",
+            "kind": "template",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.exec": {
+            "effect": "exec",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.inspect": {
+            "effect": "read",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.logs.get": {
+            "effect": "read",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.remove": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.size.get": {
+            "effect": "read",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.stats.get": {
+            "effect": "read",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.update": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.container.update_image": {
+            "effect": "exec",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.containers.pause_all": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.containers.rebuild_all": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.containers.start_all": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.containers.stop_all": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.containers.unpause_all": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.containers.update_all": {
+            "effect": "exec",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.image.list": {
+            "effect": "read",
+            "kind": "image",
+            "result": {
+                "target": "alpine:latest",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.image.pull": {
+            "effect": "exec",
+            "kind": "image",
+            "result": {
+                "target": "alpine:latest",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.image.remove": {
+            "effect": "write",
+            "kind": "image",
+            "result": {
+                "target": "alpine:latest",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.inspect.get": {
+            "effect": "read",
+            "kind": "container",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.lifecycle.pause": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.lifecycle.restart": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.lifecycle.start": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.lifecycle.stop": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.lifecycle.unpause": {
+            "effect": "write",
+            "kind": "container",
+            "result": {
+                "target": null,
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.network.create": {
+            "effect": "write",
+            "kind": "network",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.network.delete": {
+            "effect": "write",
+            "kind": "network",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.network.update": {
+            "effect": "write",
+            "kind": "network",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.settings.ipam.update": {
+            "effect": "write",
+            "kind": "docker-interface",
+            "result": {
+                "target": "eth0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "docker.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "docker.template.catalog.list": {
+            "effect": "read",
+            "kind": "template-source",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "docker.template.delete": {
+            "effect": "write",
+            "kind": "template",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.template.list": {
+            "effect": "read",
+            "kind": "template",
+            "result": {
+                "target": "clisweep",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "docker.template.save": {
+            "effect": "write",
+            "kind": "template",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "docker.volume.create": {
+            "effect": "write",
+            "kind": "volume",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.volume.list": {
+            "effect": "read",
+            "kind": "volume",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "docker.volume.remove": {
+            "effect": "write",
+            "kind": "volume",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "hardware.cpu.governor.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "hardware.cpu.isolation.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "hardware.cpu.pinning.update": {
+            "effect": "write",
+            "kind": "workload",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "hardware.drivers.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.drivers.rebuild": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.hardware_profile.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.pci.devices.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.pci.vfio.update": {
+            "effect": "write",
+            "kind": "pci",
+            "result": {
+                "target": "0000:00:00.0",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "hardware.power.button.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "hardware.processes.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.sensors.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.sriov.update": {
+            "effect": "write",
+            "kind": "pci",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "hardware.ups.config.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "hardware.ups.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "hardware.usb.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "identity.account.status": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "identity.apikeys.create": {
+            "effect": "write",
+            "kind": "apikey_name",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.apikeys.delete": {
+            "effect": "write",
+            "kind": "apikey",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.apikeys.list": {
+            "effect": "read",
+            "kind": "apikey",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.apikeys.update": {
+            "effect": "write",
+            "kind": "apikey",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.credential.set": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.onboarding.complete": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "identity.registration.install_key": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.registration.status": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "identity.share_access.update": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.ssh_keys.get": {
+            "effect": "read",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "identity.ssh_keys.update": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.sso.providers.add": {
+            "effect": "write",
+            "kind": "oidc",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "identity.sso.providers.list": {
+            "effect": "read",
+            "kind": "oidc",
+            "result": {
+                "target": "clisweep",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "identity.sso.providers.remove": {
+            "effect": "write",
+            "kind": "oidc",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "identity.sso.providers.update": {
+            "effect": "write",
+            "kind": "oidc",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "identity.sso.subject.allow": {
+            "effect": "write",
+            "kind": "oidc",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.sso.subject.revoke": {
+            "effect": "write",
+            "kind": "oidc",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.users.create": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.users.delete": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.users.get": {
+            "effect": "read",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "identity.users.password.set": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "identity.users.update": {
+            "effect": "write",
+            "kind": "user",
+            "result": {
+                "target": "root",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.bond.update": {
+            "effect": "write",
+            "kind": "interface",
+            "result": {
+                "target": "eth0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.bridge.update": {
+            "effect": "write",
+            "kind": "interface",
+            "result": {
+                "target": "eth0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.ftp.service.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.interface.update": {
+            "effect": "write",
+            "kind": "interface",
+            "result": {
+                "target": "eth0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.interface_rules.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "network.interface_rules.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "network.interfaces.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.management_access.confirm": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.management_access.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.network_extra.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.nfs.service.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.outgoing_proxy.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.routes.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.routing_rule.add": {
+            "effect": "write",
+            "kind": "route",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.routing_rule.delete": {
+            "effect": "write",
+            "kind": "route",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.settings.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.smb.ad.join": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.smb.ad.leave": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.smb.service.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.ssh.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.tailscale.install": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "network.tls_certificate.provision": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "network.tls_certificate.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.vlan.add": {
+            "effect": "write",
+            "kind": "interface",
+            "result": {
+                "target": "eth0",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.vlan.remove": {
+            "effect": "write",
+            "kind": "interface",
+            "result": {
+                "target": "eth0",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.wireguard.peer.add": {
+            "effect": "write",
+            "kind": "tunnel",
+            "result": {
+                "target": "wg0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.wireguard.peer.delete": {
+            "effect": "write",
+            "kind": "tunnel",
+            "result": {
+                "target": "wg0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.wireguard.tunnel.create": {
+            "effect": "write",
+            "kind": "tunnel",
+            "result": {
+                "target": "wg0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.wireguard.tunnel.delete": {
+            "effect": "write",
+            "kind": "tunnel",
+            "result": {
+                "target": "wg0",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.wireguard.tunnel.import": {
+            "effect": "write",
+            "kind": "tunnel",
+            "result": {
+                "target": "wg0",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "network.wireguard.tunnel.update": {
+            "effect": "write",
+            "kind": "tunnel",
+            "result": {
+                "target": "wg0",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "network.wireless.update": {
+            "effect": "write",
+            "kind": "interface",
+            "result": {
+                "target": "eth0",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "shares.cleanup": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "shares.config.get": {
+            "effect": "read",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.config.update": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.create": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "shares.delete": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.directory.create": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.file.copy": {
+            "effect": "exec",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.file.delete": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "shares.file.permissions.update": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.file.read": {
+            "effect": "read",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "shares.file.rename": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.file.write": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.files.list": {
+            "effect": "read",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.files.properties.get": {
+            "effect": "read",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.files.search": {
+            "effect": "read",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.global.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.jobs.active.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.jobs.cancel": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.jobs.enqueue": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.jobs.queue.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.jobs.start": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.jobs.undo": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.list.get": {
+            "effect": "read",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "shares.nfs.export.update": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.rename": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.smb.export.update": {
+            "effect": "write",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "shares.usage.compute": {
+            "effect": "exec",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.community_apps.install": {
+            "effect": "write",
+            "kind": "package",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "software.community_apps.search": {
+            "effect": "read",
+            "kind": "package",
+            "result": {
+                "target": "clisweep",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "software.language.check_updates": {
+            "effect": "read",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.language.local.add": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.language.local.remove": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.language.remove": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.language.update": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.languages.get": {
+            "effect": "read",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.os_rollback": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.os_update.apply": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": null,
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.os_update.cancel": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.os_update.check": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.os_update.ignored.add": {
+            "effect": "write",
+            "kind": "release",
+            "result": {
+                "target": "7.4.1",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.os_update.ignored.clear": {
+            "effect": "write",
+            "kind": "release",
+            "result": {
+                "target": null,
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.os_update.ignored.list": {
+            "effect": "read",
+            "kind": "release",
+            "result": {
+                "target": "7.4.1",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.os_update.ignored.remove": {
+            "effect": "write",
+            "kind": "release",
+            "result": {
+                "target": "7.4.1",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.os_update.prepare": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.os_update.refresh": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": null,
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.plugin.check_updates": {
+            "effect": "read",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.plugin.download": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.plugin.inactive.delete": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.plugin.install": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.plugin.install_language": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.plugin.install_url": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.plugin.reinstall": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.plugin.remove": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.plugin.update": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "software.plugins.get": {
+            "effect": "read",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.plugins.inactive.get": {
+            "effect": "read",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.plugins.nextboot.get": {
+            "effect": "read",
+            "kind": "plugin",
+            "result": {
+                "target": "unraid-cli",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "software.plugins.remove_selected": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "software.plugins.update_all": {
+            "effect": "write",
+            "kind": "plugin",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.array.maintenance_mode.start": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.array.new_config": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.array.start": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.array.status.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.array.stop": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.disk.btrfs.balance.cancel": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.btrfs.balance.start": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.btrfs.scrub.cancel": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.btrfs.scrub.start": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.clear": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.filesystem.check.cancel": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.filesystem.check.start": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.format": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.list.get": {
+            "effect": "read",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.rebuild.cancel": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.rebuild.start": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.settings.global.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.settings.update": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.slot.assign": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.slot.unassign": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.smart.settings.update": {
+            "effect": "write",
+            "kind": "disk-or-host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.smart.test.abort": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.smart.test.start": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.spindown": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.disk.spinup": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.disk.wipe": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.disk.zfs.scrub.cancel": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.zfs.scrub.start": {
+            "effect": "exec",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.disk.zfs.upgrade": {
+            "effect": "write",
+            "kind": "disk",
+            "result": {
+                "target": "VMware_Virtual_SATA_Hard_Drive_01000000000000000001",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.flash.backup.create": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.flash.backup.download": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.mover.run": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.mover.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.newperms.apply": {
+            "effect": "exec",
+            "kind": "share",
+            "result": {
+                "target": "clisweep",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.parity.history.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.parity.pause": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.parity.resume": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.parity.schedule.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.parity.start": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.parity.status": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.parity.stop": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "storage.pool.balance.convert.start": {
+            "effect": "exec",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.btrfs.balance.schedule.update": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.btrfs.scrub.schedule.update": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.create": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": "cache",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.pool.disk.assign": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": "cache",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.disk.unassign": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": "cache",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.erase": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": "cache",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.pool.maintenance.start": {
+            "effect": "exec",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.maintenance.status": {
+            "effect": "read",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.maintenance.stop": {
+            "effect": "exec",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.pool.remove": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": "cache",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.pool.zfs.scrub.schedule.update": {
+            "effect": "write",
+            "kind": "pool",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "storage.trim.run": {
+            "effect": "exec",
+            "kind": "pool",
+            "result": {
+                "target": "cache",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "storage.trim.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.console.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.diagnostics.export": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "system.display.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.exec.host": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "hidden",
+                "detail": "unknown or unauthorized action"
+            }
+        },
+        "system.identification.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.info.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "system.language.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.logs.delete": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.logs.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.logs.list": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "system.notifications.agents.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "http-502",
+                "detail": "agent returned HTTP 502"
+            }
+        },
+        "system.notifications.archive": {
+            "effect": "write",
+            "kind": "notification",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.notifications.delete": {
+            "effect": "write",
+            "kind": "notification",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.notifications.hide": {
+            "effect": "write",
+            "kind": "notification",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.notifications.list": {
+            "effect": "read",
+            "kind": "notification",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.notifications.send": {
+            "effect": "external",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "system.notifications.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.php.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.reboot": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.shutdown": {
+            "effect": "exec",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.smtp.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.syslog.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.tasks.cancel": {
+            "effect": "write",
+            "kind": "task",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.tasks.clear": {
+            "effect": "write",
+            "kind": "task",
+            "result": {
+                "target": null,
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.tasks.dismiss": {
+            "effect": "write",
+            "kind": "task",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.tasks.get": {
+            "effect": "read",
+            "kind": "task",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.tasks.list": {
+            "effect": "read",
+            "kind": "task",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.tasks.log": {
+            "effect": "read",
+            "kind": "task",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.time.get": {
+            "effect": "read",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "ok",
+                "detail": ""
+            }
+        },
+        "system.time.set": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "system.time.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.autostart.update": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.boot_order.update": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.cdrom.change": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.clone": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.config.get": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.console.open": {
+            "effect": "exec",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.create": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.delete": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.disk.create": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.disk.detach": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.disk.resize": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.disks.get": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.external_snapshot.create": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.external_snapshot.remove": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.external_snapshot.revert": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.external_snapshots.get": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.force_stop": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.hibernate": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.managed_restore": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.managed_save": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.pause": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.reset": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.restart": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.resume": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.start": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.stop": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.lifecycle.wakeup": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.list.get": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.logs.get": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.memory.update": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.settings.update": {
+            "effect": "write",
+            "kind": "host",
+            "result": {
+                "target": "host",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.snapshot.create": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.snapshot.delete": {
+            "effect": "write",
+            "kind": "snapshot",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.snapshot.list": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.snapshot.revert": {
+            "effect": "write",
+            "kind": "snapshot",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.template.delete": {
+            "effect": "write",
+            "kind": "vm-template",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.template.import": {
+            "effect": "write",
+            "kind": "vm-template",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.template.save": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.update": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.usage.get": {
+            "effect": "read",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.usb.hotplug": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.vcpu.update": {
+            "effect": "write",
+            "kind": "vm",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.virtio.cancel": {
+            "effect": "write",
+            "kind": "vm-media",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.virtio.download": {
+            "effect": "write",
+            "kind": "vm-media",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.virtio.info": {
+            "effect": "read",
+            "kind": "vm-media",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.virtio.remove": {
+            "effect": "write",
+            "kind": "vm-media",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        },
+        "vm.virtio.select": {
+            "effect": "write",
+            "kind": "vm-media",
+            "result": {
+                "target": "clisweep",
+                "status": "refused-input",
+                "detail": "schema or target"
+            }
+        }
+    }
+}
