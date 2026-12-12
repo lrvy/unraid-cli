@@ -275,8 +275,18 @@ The reader can discover its workflows and read the host clock. This first query 
 ```bash
 client "$lab/reader.token" info
 client "$lab/reader.token" workflows
+client "$lab/reader.token" actions --domain system
 client "$lab/reader.token" call system.time.get
+client "$lab/reader.token" --output table call system.time.get
 ```
+
+`actions` lists the catalog the agent exposes to this token (`--domain`,
+`--effect read|write|exec`, `--search`, `--write`). `--output` selects the
+stdout format: `json` (default), `jsonl` (one object per line) or `table`
+(objects print as `KEY VALUE` lines, arrays of objects as columns). Diagnostics
+and the request UUID stay on stderr, so `stdout | jq` is always safe. Mutations
+support `--dry-run` to create the plan without applying it. Exit codes: `0`
+success, `2` usage/authorization/input refused, `3` backend or agent error.
 
 For the write example, choose a running disposable container that you intend to stop. Its default name is `cli-test`. Set `QUICKSTART_CONTAINER` to choose another. The operator can inspect and stop only the selected full container ID. Both commands print JSON. The stop command also saves its request UUID from stderr.
 
