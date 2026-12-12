@@ -84,3 +84,18 @@ rejecting non-numeric counters.
    `{"kind":"password"|"license_key"|"json","value":"..."}` so the server can
    validate before storing, and `license_key` can carry base64 explicitly.
 4. Keep the emhttp form layer internal; it must never be visible in the API.
+## Other observations
+
+- Envelope names are inconsistent across read actions: `values`, `items`,
+  `versions`, and bare objects all appear. Pick one shape (`data` plus a typed
+  schema) when the remaining bodies are converted.
+- List actions that return bare strings (`shares.list.get` → `{"items":["a"]}`,
+  `vm.list.get` → `{"items":["uuid"]}`) force clients to make a second call for
+  any attribute. Consider `{"items":[{"id":...,"name":...}]}`.
+- `vm.logs.get` and `vm.config.get` are naturally JSON-ish but ride the same
+  string table; they should become structured documents (lines array, typed
+  config fields).
+- The plan token in the apply body is opaque by design (capability token) and
+  should stay a string.
+- Action IDs and error codes are already stable, lowercase and machine-readable
+  — those are in good shape.
