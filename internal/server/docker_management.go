@@ -95,6 +95,15 @@ func (s *Server) dockerVersion(ctx context.Context, op operation) (string, error
 	return "", errDockerManagement
 }
 func (s *Server) dockerManagementRead(ctx context.Context, op operation) (any, error) {
+	if op.a.ID == "docker.container.list" {
+		source, ok := s.Docker.(interface {
+			Containers(context.Context) (adapters.List[adapters.DockerContainer], error)
+		})
+		if !ok {
+			return nil, errDockerManagement
+		}
+		return source.Containers(ctx)
+	}
 	if op.a.ID == "docker.container.inspect" {
 		source, ok := s.Docker.(interface {
 			InspectDocument(context.Context, string) (json.RawMessage, error)

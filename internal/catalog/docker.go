@@ -30,6 +30,8 @@ func dockerManagementActions() []Action {
 	for _, verb := range []string{"create", "remove"} {
 		add("docker.volume."+verb, "write", "volume", props{"target": dockerName}, []string{"target"}, Schema{}, "Verify new local volume creation marker or absence after non-forced deletion", "docker_socket")
 	}
+	containerRow := Object(props{"id": pattern("^[0-9a-f]{64}$"), "name": Str, "image": Str, "state": Str, "status": Str}, "id", "name", "image", "state", "status")
+	add("docker.container.list", "read", "host", props{"target": pattern("^host$")}, nil, Object(props{"items": {Type: "array", Items: &containerRow}}, "items"), "Engine container inventory: full ID, name, image, state and status for every container", "docker_socket")
 	add("docker.image.list", "read", "image", props{"target": dockerImageID}, nil, Object(props{"items": {Type: "array", Items: &image}}, "items"), "Engine image IDs, tags and repository digests", "docker_socket")
 	add("docker.image.remove", "write", "image", props{"target": dockerImageID}, []string{"target"}, Schema{}, "Non-forced image deletion and Engine 404 for the same digest", "docker_socket")
 	add("docker.image.pull", "exec", "image", props{"target": dockerImageRef}, []string{"target"}, Schema{}, "Pull stream completed and immutable image inspected by exact reference", "docker_socket")
