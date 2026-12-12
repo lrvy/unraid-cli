@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 func ID() string {
@@ -41,10 +43,15 @@ func Write(path string, b []byte) error {
 // inode before publishing it. Private state files use Write.
 func WriteOwned(path string, b []byte, mode os.FileMode, uid, gid int) error {
 	return replace(path, b, func(f *os.File) error {
-		if err := f.Chown(uid, gid); err != nil {
+		// vfat and some FUSE mounts cannot store ownership or permissions;
+		// their chmod/chown answer EPERM/ENOTSUP even for root.
+		if err := f.Chown(uid, gid); err != nil && !errors.Is(err, syscall.EPERM) && !errors.Is(err, syscall.ENOTSUP) && !errors.Is(err, syscall.EOPNOTSUPP) {
 			return err
 		}
-		return f.Chmod(mode)
+		if err := f.Chmod(mode); err != nil && !errors.Is(err, syscall.EPERM) && !errors.Is(err, syscall.ENOTSUP) && !errors.Is(err, syscall.EOPNOTSUPP) {
+			return err
+		}
+		return nil
 	}, mode.Perm()&0077 == 0)
 }
 

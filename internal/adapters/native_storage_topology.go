@@ -677,7 +677,10 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 				return nil, errTarget
 			}
 		}
-		stable = func(_ string, s slotRecord) bool { return p.before.arrayMember(s) && now.arrayMember(s) }
+		// cmdInit clears every live slot id, so the assignment comparison skips
+		// array and pool slots; the boot slot must still keep its assignment,
+		// and the NEW_ARRAY state plus the changed superblock carry the rest.
+		stable = func(_ string, s slotRecord) bool { return !s.protected() }
 	case "storage.disk.slot.assign", "storage.disk.slot.unassign", "storage.pool.disk.assign", "storage.pool.disk.unassign":
 		s, ok := now.slots[p.slot]
 		if !ok || s.Index != p.before.slots[p.slot].Index || !now.stopped() {
