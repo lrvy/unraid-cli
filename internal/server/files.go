@@ -154,11 +154,19 @@ func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Kind   string `json:"kind"`
 		Secret string `json:"secret"`
+		Value  string `json:"value"`
 		Action string `json:"action"`
 		Target string `json:"target"`
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.Value != "" {
+		if in.Secret != "" {
+			invalid(w)
+			return
+		}
+		in.Secret = in.Value
 	}
 	if in.Secret == "" {
 		invalid(w)

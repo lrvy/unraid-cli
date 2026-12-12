@@ -47,9 +47,9 @@ func OpenAPI(actions []Action, version string) M {
 		add("get", p, nil, M{"$ref": "#/components/schemas/Run"})
 	}
 	cred := Object(map[string]Schema{
-		"action": Str, "target": Str, "secret": Str,
+		"action": Str, "target": Str, "secret": Str, "value": Str,
 		"kind": pattern(`^(text|password|license_key|json)?$`),
-	}, "action", "target", "secret")
+	}, "action", "target")
 	add("post", "/credentials", cred, Object(map[string]Schema{"ref": Str}, "ref"))
 	binary := M{"type": "string", "format": "binary"}
 	upload := add("post", "/artifacts", nil, obj)

@@ -60,8 +60,8 @@ for binary in dist/unraid-agent dist/unraid-cli; do
     go version -m "$binary" | grep -Eq 'vcs.revision=[a-f0-9]{40}$'
 done
 if [ "$(uname -s)/$(uname -m)" = Linux/x86_64 ]; then
-    "$TMP/usr/local/sbin/unraid-agent" --version | grep -qx 'v0.1.0'
-    dist/unraid-cli --version | grep -qx 'v0.1.0'
+    "$TMP/usr/local/sbin/unraid-agent" --version | grep -qx 'v0.1.0-alpha'
+    dist/unraid-cli --version | grep -qx 'v0.1.0-alpha'
     "$TMP/usr/local/sbin/unraid-agent" --state-dir "$TMP/state" token init
     [ -f "$TMP/state/state.json" ]
 else

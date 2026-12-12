@@ -78,6 +78,13 @@ func (s *Server) routes() {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// A panic must not take the agent down or leave a half-written body: answer
+	// with a structured 500 and keep serving.
+	defer func() {
+		if v := recover(); v != nil {
+			fail(w, 500, "internal", "unexpected failure")
+		}
+	}()
 	r, ok := s.authenticate(w, r)
 	if !ok {
 		return

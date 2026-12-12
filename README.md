@@ -368,6 +368,43 @@ When selecting a specific supported release in Unraid Account, supply both its `
 
 The installed 7.4.1 guest verified cached reports, a failed offline refresh and refusal to prepare its current version. Preparing through the live publisher and booting a newer eligible release still need a qualifying local license and release. [Software evidence and CLI examples](docs/SOFTWARE-COVERAGE.md#stable-release-and-reboot-requirements)
 
+## Future
+
+This is the 0.1.0 alpha. The following items are known and deliberately not in
+this build; each names the reason so a consumer can plan around it.
+
+- **Eight read bodies are still open-shaped.** `vm.config.get`, `vm.disks.get`,
+  `vm.logs.get`, `vm.external_snapshots.get`, `vm.virtio.info`,
+  `shares.config.get`, `shares.jobs.active.get` and
+  `storage.pool.maintenance.status` return a JSON object whose keys follow the
+  native source (libvirt XML fields, emhttp tables). They are declared as open
+  objects in the OpenAPI; converting them to closed schemas needs a per-action
+  field map that is still being written. The five highest-traffic read bodies
+  (`storage.array.status.get`, `storage.parity.status`, `hardware.sensors.get`,
+  `vm.usage.get`, `shares.list.get`) are already closed and typed.
+- **Write inputs still speak emhttp.** Numbers arrive as decimal strings
+  (`floor`, `critical`) and flags as words (`autotrim: on|off`,
+  `user_shares: yes|no`). Typing them at the API and translating inside the
+  adapter is a breaking change held for 0.2.
+- **No MCP server yet.** Every action ships `operationId`, `summary` and
+  `x-mcp` hints, so a stdio bridge is a thin adapter; it is not packaged.
+- **`credential put` keeps one opaque field.** `{kind, value}` is accepted and
+  validated, but the vault still stores a single string; a typed per-kind store
+  is planned.
+- **INI reads are not memoised.** The emhttp tables are kilobytes and read with
+  `os.ReadFile`; caching them inside a request needs a context-threaded table
+  cache and is deferred until profiling shows it matters.
+- **SMART reads are sequential.** `storage.disk.list.get` shells out to
+  `smartctl` per disk; a bounded fan-out is planned for large arrays.
+- **Pool creation does not set a filesystem.** `storage.pool.create` writes the
+  slot layout but not `fsType`, so a new pool is not formatted by the next
+  array start and `storage.trim.run` skips it until the user formats it in the
+  WebGUI.
+- **Unraid licence keys are binary.** `identity.registration.install_key`
+  carries the key as a JSON envelope with base64 contents
+  (`{"name":"Trial.key","contents":"..."}`); a native binary-carrier channel is
+  planned for 0.2.
+
 ## Documentation
 
 | Document | Contents |

@@ -1,4 +1,4 @@
-VERSION := v0.1.0
+VERSION := v0.1.0-alpha
 LDFLAGS := -X main.version=$(VERSION)
 export GOTOOLCHAIN := local
 export GOPROXY := off
