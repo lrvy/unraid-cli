@@ -587,3 +587,37 @@ assert {name for name, origin in rows if origin == "Additional"} == set(ids) - h
 assert f"`{digest}`" in ledger.splitlines()[2]
 PYVERIFY
 ```
+
+## 0.1.0-alpha plugin acceptance (read-only)
+
+The packaged plugin (`dist/unraid-cli-0.1.0-alpha-x86_64-1.txz`, 15,563,844 B,
+plus `dist/unraid-cli.plg`) was installed twice from flash with
+`plugin install`, once in a VMware Unraid 7.4.1 guest and once on the
+production host, then exercised by `tests/e2e/cli/readonly-acceptance.sh` with a
+read-only token (`policy set --global read_only`, per-domain `read_only`).
+
+| Host | Result | Skips |
+|---|---|---|
+| VMware guest (Unraid 7.4.1, Trial) | 16 PASS / 0 FAIL | `system.info.get` (no GraphQL key), `docker.image.list` (no engine), pool maintenance, `vm.config.get` (probe UUID) |
+| Production host (Unraid, Pro) | 18 PASS / 0 FAIL | `vm.config.get` (probe UUID), pool maintenance |
+
+Covered on both hosts: token-scoped catalog, write actions hidden from a read
+token, `system.info`, array and parity status, shares list and config, VM list,
+sensors, UPS, network settings, users, plugins, disk SMART list, and a write
+call refused with `unknown or unauthorized`. No mutation was applied; the array
+was left started and unchanged.
+
+Defects this round found and fixed:
+
+1. **Port 9443 collides on hosts that already run a management agent**
+   (a docker-proxy holds it). The shipped default moved to `127.0.0.1:19443`.
+2. **`storage.disk.list.get` failed the whole list** when one disk's serial
+   could not be confirmed against smartctl. A list is now best-effort; a
+   specific disk id still fails closed.
+3. **`hardware.sensors.get` returned 502** when one hwmon input answered
+   EAGAIN. Unreadable inputs are skipped.
+4. **`software.plugins.get` returned 502** on a stale `/var/log/plugins` entry
+   whose symlink target no longer matched. Stale registrations are skipped when
+   listing all plugins.
+5. **500s hid their cause.** Read failures now carry the adapter error
+   (`cannot read target: <reason>`).
