@@ -35,12 +35,14 @@ A second disposable guest closed the running-array gap above. It is a VMware VM 
 | Running-array lifecycle | `UNRAID_ARRAY_LIFECYCLE_E2E=1 bash tests/e2e/native/storage-array-lifecycle.sh` | `ARRAY_LIFECYCLE_PASS` — normal start through emhttp and the md driver with disk1 XFS mounted, stop with disk1 unmounted, maintenance start with disk1 unmounted and the dedicated boot partition still mounted; every receipt is re-read through `run lookup` and compared byte for byte |
 | Nine-domain read/write matrix | CLI against the installed plugin, 23 actions | 26 PASS / 0 FAIL / 3 SKIP — system, storage, network, shares, docker, vm, software, hardware and identity reads and writes; every write is read back and restored, `share.cfg`/`disk.cfg`/`ident.cfg` end byte-identical |
 | Slot assignment on an empty slot | `storage.disk.slot.assign` for `disk1` | `succeeded`; `disk.cfg` carries `diskId.0`, `mdNumDisks=1` |
+| Shares round trip | `shares.create`, `shares.config.update`, `shares.smb.export.update`, `shares.nfs.export.update`, `shares.rename`, `shares.delete` | 13/13 PASS with the array running: `clitest.cfg` written with the requested comment, comment and split level updated, SMB export `no` stored as `shareExport="-"`, NFS private export with `127.0.0.1(ro)` accepted and confirmed through `exportfs -s` (live kernel export `/mnt/user/nfsprobe2`, read-only), rename moved the config with its comment, delete removed the config; the probe shares were removed afterwards |
 | Format through the agent | `storage.disk.format` for `disk1` target | `succeeded`; `sdb1` created, `md1p1` mounted as XFS |
 
-Two adapter defects were found by this environment and fixed in the candidate:
+Defects found by this environment and fixed in the candidate:
 
 1. `storage.disk.slot.assign` failed with `missing or invalid native target` for any slot emhttpd had not listed yet. `disks.ini` only contains configured slots (a production 7.4.1 host lists six blocks for three data disks), so the first assignment on an empty slot could never resolve its emcmd index. The adapter now synthesizes the fixed Unraid slot record (`parity`→0, `disk1`–`disk28`→1–28, `parity2`→29) for assign actions.
 2. Starting an array without parity was refused: empty parity slots appear as `DISK_NP_DSBL`, which Unraid counts in `mdNumDisabled`/`mdNumInvalid`. The start and maintenance preflights now inspect slots instead of the counters — a slot blocks the start only when it carries an id or saved id and its status is not `DISK_OK`, so real missing, disabled or invalid disks are still denied.
+3. The nextboot staging readback refused an intact queue on overlayfs. `RENAME_EXCHANGE` refreshes the swapped directory mtimes there, and the tree digest hashed directory mtimes as part of the generation identity. Directories are now identified by name, mode and owner only; regular files keep content and mtime, where integrity lives. The staging test passes on the guest (tmpfs and the vfat `/boot`) and on Linux.
 
 Environment limits on this guest, all outside the candidate: no Docker daemon and no libvirt, so the docker and vm reads are skipped while their settings writes are exercised; the Guest's `/boot/config/plugins/dynamix.my.servers/` carries no GraphQL API key, so `identity.apikeys` writes stay unavailable (the probe correctly hides them). `user_shares` is written and read back through the native encoding (`yes`→`e`, `no`→`-` in `share.cfg`).
 
@@ -164,7 +166,7 @@ The table lists action suffixes by domain. The action table also records positiv
 | Domain | No guest observation | Release-kernel fixture only | Installed negative only | Installed partial progress only |
 | --- | --- | --- | --- | --- |
 | storage | `array.new_config`, `disk.spindown`, `disk.spinup`, `mover.run` | `disk.btrfs.balance.cancel`, `disk.filesystem.check.cancel`, `disk.filesystem.check.start`, `disk.zfs.scrub.cancel`, `disk.zfs.scrub.start`, `disk.zfs.upgrade`, `pool.zfs.scrub.schedule.update`, `trim.run` | `disk.clear`, `disk.rebuild.cancel`, `disk.rebuild.start`, `disk.smart.test.abort`, `parity.pause`, `parity.resume`, `parity.start`, `parity.stop`, `pool.erase` | — |
-| shares | `config.update`, `create`, `delete`, `nfs.export.update`, `rename`, `smb.export.update` | — | — | — |
+| shares | — | — | — | — |
 | network | — | — | `tls_certificate.provision`, `wireless.update` | — |
 | identity | `registration.install_key`, `share_access.update` | — | — | — |
 | software | `os_update.cancel` | — | `os_update.apply`, `os_update.prepare`, `os_update.refresh` | `os_rollback` |
