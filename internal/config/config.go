@@ -43,7 +43,7 @@ type State struct {
 }
 
 func Default() State {
-	return State{Version: 1, PolicyVersion: 1, Mode: RO, Listen: "127.0.0.1:9443", Domains: map[string]string{}}
+	return State{Version: 1, PolicyVersion: 1, Mode: RO, Listen: "127.0.0.1:19443", Domains: map[string]string{}}
 }
 func (s State) validate() error {
 	if s.Version != 1 || s.PolicyVersion == 0 || s.Mode != RO && s.Mode != RW || s.Listen == "" || (s.Cert == "") != (s.Key == "") {

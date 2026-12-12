@@ -8,7 +8,7 @@ Icon="icon-terminal"
   <fieldset><legend>Management endpoint</legend>
     <form id="uc-endpoint">
       <p><label>Agent service <select name="service"><option value="enable">Enabled</option><option value="disable">Disabled</option></select></label></p>
-      <p><label>Listen address <input name="listen" required placeholder="127.0.0.1:9443"></label></p>
+      <p><label>Listen address <input name="listen" required placeholder="127.0.0.1:19443"></label></p>
       <p><label>TLS certificate file <input name="tls_cert" placeholder="Absolute path"></label></p>
       <p><label>TLS private key file <input name="tls_key" placeholder="Absolute path"></label></p>
       <p><label>Official API key file <input name="graphql_key_file" placeholder="Optional private file path"></label></p>

@@ -333,7 +333,7 @@ Plugin settings live in `/boot/config/plugins/unraid-cli/unraid-cli.cfg`:
 | --- | --- | --- |
 | `SERVICE` | `enable` | Set to `disable` to stop the service at boot. |
 | `STATE_DIR` | `/mnt/user/appdata/unraid-cli/state` | Private state directory. |
-| `LISTEN` | `127.0.0.1:9443` | HTTP listener; remote addresses require TLS. |
+| `LISTEN` | `127.0.0.1:19443` | HTTP listener; remote addresses require TLS. |
 | `TLS_CERT` | empty | PEM certificate path. |
 | `TLS_KEY` | empty | PEM private-key path. |
 
@@ -400,6 +400,10 @@ this build; each names the reason so a consumer can plan around it.
   slot layout but not `fsType`, so a new pool is not formatted by the next
   array start and `storage.trim.run` skips it until the user formats it in the
   WebGUI.
+- **Docker has no container-list action.** `docker.container.inspect` needs the
+  full 64-hex container ID, and the catalog exposes image, volume and template
+  lists but no container list, so a caller cannot discover container IDs from
+  the CLI alone. Adding `docker.container.list` is the next Docker item.
 - **Unraid licence keys are binary.** `identity.registration.install_key`
   carries the key as a JSON envelope with base64 contents
   (`{"name":"Trial.key","contents":"..."}`); a native binary-carrier channel is

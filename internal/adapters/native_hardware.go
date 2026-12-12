@@ -20,7 +20,9 @@ func (n NativeHardware) Sensors(context.Context) (Fields, error) {
 	for _, p := range paths {
 		v, e := file(p)
 		if e != nil {
-			return out, e
+			// A hwmon input can answer EAGAIN/EIO while the chip is idle; that
+			// is a missing reading, not a failed action.
+			continue
 		}
 		out.Values[filepath.Base(filepath.Dir(p))+"/"+filepath.Base(p)] = v
 	}

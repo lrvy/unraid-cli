@@ -91,7 +91,7 @@ func (c client) openRequest(method, path string, headers http.Header, body io.Re
 func Main(args []string, out, stderr io.Writer, version string) int {
 	fs := flag.NewFlagSet("unraid-cli", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	server := fs.String("server", "https://127.0.0.1:9443", "agent URL")
+	server := fs.String("server", "https://127.0.0.1:19443", "agent URL")
 	tok := fs.String("token", "", "bearer token")
 	file := fs.String("token-file", "", "read bearer from file")
 	skip := fs.Bool("insecure", false, "skip TLS verification")
@@ -240,7 +240,7 @@ Commands
   version                           print the version
 
 Global flags
-  --server URL        agent base URL (default https://127.0.0.1:9443)
+  --server URL        agent base URL (default https://127.0.0.1:19443)
   --token | --token-file
   --insecure          skip TLS verification (loopback only)
   --output json|jsonl|table

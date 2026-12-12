@@ -2,7 +2,7 @@
 # Keep the state directory on persistent array storage, not on /boot.
 SERVICE="enable"
 STATE_DIR="/mnt/user/appdata/unraid-cli/state"
-LISTEN="127.0.0.1:9443"
+LISTEN="127.0.0.1:19443"
 TLS_CERT=""
 TLS_KEY=""
 UNRAID_GRAPHQL_API_KEY_FILE=""

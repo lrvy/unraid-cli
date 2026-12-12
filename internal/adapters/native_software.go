@@ -204,7 +204,9 @@ func (n NativeSoftware) PluginInventory(_ context.Context, id string) (PluginInv
 	}
 	for _, name := range names {
 		b, e := n.registration(name)
-		if errors.Is(e, os.ErrNotExist) && id == "" {
+		if id == "" && e != nil {
+			// A stale or foreign registration is not an inventory error: the
+			// list keeps the plugins it can verify.
 			continue
 		}
 		if e != nil {
@@ -212,6 +214,9 @@ func (n NativeSoftware) PluginInventory(_ context.Context, id string) (PluginInv
 		}
 		m, e := parsePlugin(b)
 		if e != nil {
+			if id == "" {
+				continue
+			}
 			return out, e
 		}
 		out.Items = append(out.Items, name)

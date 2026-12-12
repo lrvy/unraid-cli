@@ -49,7 +49,7 @@ Run the resulting binary inside the guest. Set `SSL_CERT_FILE` for a private tes
 
 ```sh
 UNRAID_NATIVE_KEY_E2E=1 \
-UNRAID_NATIVE_URL=https://127.0.0.1:9443 \
+UNRAID_NATIVE_URL=https://127.0.0.1:19443 \
 UNRAID_NATIVE_TOKEN_FILE=/path/to/key-test-operator.token \
 /tmp/identity.test -test.v -test.run '^TestNativeOfficialKeyLifecycle$'
 ```
@@ -66,7 +66,7 @@ Use the Linux/amd64 integration binary built above. The test sends each generate
 
 ```sh
 UNRAID_NATIVE_USERS_E2E=1 \
-UNRAID_NATIVE_URL=https://127.0.0.1:9443 \
+UNRAID_NATIVE_URL=https://127.0.0.1:19443 \
 UNRAID_NATIVE_TOKEN_FILE=/path/to/user-test-operator.token \
 /tmp/identity.test -test.v -test.run '^TestNativeLocalUserLifecycle$'
 ```

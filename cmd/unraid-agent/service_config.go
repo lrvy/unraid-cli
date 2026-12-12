@@ -75,7 +75,7 @@ func readServiceConfig(path string) (serviceCfg, []byte, error) {
 	if e != nil {
 		return c, nil, e
 	}
-	def := map[string]string{"SERVICE": "enable", "STATE_DIR": "/mnt/user/appdata/unraid-cli/state", "LISTEN": "127.0.0.1:9443"}
+	def := map[string]string{"SERVICE": "enable", "STATE_DIR": "/mnt/user/appdata/unraid-cli/state", "LISTEN": "127.0.0.1:19443"}
 	found := map[string]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {

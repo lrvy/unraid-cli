@@ -134,6 +134,11 @@ func (n NativeStorage) Disks(ctx context.Context, id string) (List[Disk], error)
 		}
 		d, err := matchDevice(rows, key)
 		if err != nil {
+			if id == "" {
+				// A list is an inventory: one disk the matcher cannot place must
+				// not hide every other disk.
+				continue
+			}
 			return out, err
 		}
 		route, err := n.smartArgs(d)
@@ -143,12 +148,18 @@ func (n NativeStorage) Disks(ctx context.Context, id string) (List[Disk], error)
 		report, err := n.tool.run(ctx, nativeSmartctl, append([]string{"-j", "-n", "standby,0", "-a"}, route...)...)
 		var doc smartDocument
 		if !smartAllowedExit(err) || json.Unmarshal([]byte(report), &doc) != nil {
+			if id == "" {
+				continue
+			}
 			return out, errTarget
 		}
 		// A custom controller/port may address a different physical disk.
 		// Without matching serial evidence only the device's default route is safe.
 		direct, err := smartDeviceArgs(d, nil)
 		if err != nil || (doc.Serial != "" || !slices.Equal(route, direct)) && !smartSerialMatches(d, doc.Serial) {
+			if id == "" {
+				continue
+			}
 			return out, errTarget
 		}
 		out.Items = append(out.Items, Disk{key, d["device"], json.RawMessage(report)})

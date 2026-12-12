@@ -162,7 +162,7 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 	default:
 		v, e := s.domainRead(r.Context(), op)
 		if e != nil {
-			fail(w, 502, "backend", "cannot read target")
+			fail(w, 502, "backend", "cannot read target: "+e.Error())
 			return
 		}
 		actionReply(w, a, v)
