@@ -88,6 +88,25 @@ func (f *storageLayoutFixture) save() {
 	if e := os.WriteFile(f.n.disksINI, []byte(data.String()), 0600); e != nil {
 		f.t.Fatal(e)
 	}
+	// emhttpd keeps the saved assignments in disk.cfg as diskIdSlot.<idx>.
+	var cfg strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(f.rows)) {
+		row := f.rows[name]
+		id := row["id"]
+		if id == "" {
+			id = "-"
+		}
+		fmt.Fprintf(&cfg, "diskIdSlot.%s=\"%s\"\n", row["idx"], id)
+	}
+	if e := os.WriteFile(filepath.Join(filepath.Dir(f.n.arrayINI), "..", "config", "disk.cfg"), []byte(cfg.String()), 0600); e != nil {
+		// the fixture root is <tmp>/var.ini; map to <tmp>/boot/config/disk.cfg
+		if e2 := os.MkdirAll(filepath.Join(filepath.Dir(f.n.arrayINI), "boot", "config"), 0700); e2 != nil {
+			f.t.Fatal(e2)
+		}
+		if e2 := os.WriteFile(filepath.Join(filepath.Dir(f.n.arrayINI), "boot", "config", "disk.cfg"), []byte(cfg.String()), 0600); e2 != nil {
+			f.t.Fatal(e2)
+		}
+	}
 }
 func (f *storageLayoutFixture) run(ctx context.Context, p string, args ...string) (string, error) {
 	f.t.Helper()

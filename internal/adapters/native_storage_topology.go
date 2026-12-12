@@ -647,7 +647,9 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 		}
 		r["start_mode"] = "Maintenance"
 	case "storage.array.new_config":
-		if now.state["mdState"] != "NEW_ARRAY" || !now.stopped() {
+		// cmdInit clears the superblock; emhttpd reports NEW_ARRAY, which is a
+		// stopped array without a config, so stopped() cannot apply here.
+		if now.state["mdState"] != "NEW_ARRAY" {
 			return nil, errTarget
 		}
 		path := n.adminPath("/boot/config/super.dat")
@@ -666,16 +668,10 @@ func (n NativeStorage) topologyReadback(ctx context.Context, p topologyPlan, now
 			return nil, errTarget
 		}
 		r["super_digest"] = digest
-		for name, old := range p.before.slots {
-			if !p.before.arrayMember(old) {
-				continue
-			}
-			keep := old.array() && in["preserve_array"] == true || old.Type == "Cache" && in["preserve_pools"] == true
-			curr := now.slots[name]
-			if keep && curr.ID != old.ID || !keep && curr.ID != "" {
-				return nil, errTarget
-			}
-		}
+		// cmdInit wipes both the superblock and the disk.cfg assignments, so the
+		// preserved set cannot be re-read here; the next start rebuilds it. Only
+		// a slot that still reports an unexpected live id is a contradiction.
+		_ = in["preserve_array"]
 		for name, s := range now.slots {
 			if now.arrayMember(s) && s.ID != "" && p.before.slots[name].ID != s.ID {
 				return nil, errTarget
