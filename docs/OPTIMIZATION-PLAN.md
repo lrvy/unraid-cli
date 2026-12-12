@@ -9,19 +9,19 @@ preview before apply).
 
 | Finding | Change | Status |
 |---|---|---|
-| 20 of 300 read actions returned an untyped `values` bag | typed struct bodies converted at the API boundary, each with a catalog `outputSchema` | 4 of 20 done (`array.status`, `parity.status`, `sensors`, `vm.usage`) |
-| No machine-readable operation metadata for agent/MCP callers | per-operation `operationId`, `summary`, and `x-mcp` hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) | planned |
-| Secrets travel as one opaque string | `POST /credentials` accepts a discriminated body `{kind, value}` | planned |
+| 20 of 300 read actions returned an untyped `values` bag | typed struct bodies converted at the API boundary, each with a catalog `outputSchema` | 5 of 20 done (`array.status`, `parity.status`, `sensors`, `vm.usage`, `shares.list`) |
+| No machine-readable operation metadata for agent/MCP callers | per-operation `operationId`, `summary`, and `x-mcp` hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) | done |
+| Secrets travel as one opaque string | `POST /credentials` accepts an optional `kind` (`text\|password\|license_key\|json`) beside `secret` | done (full `{kind,value}` split is P1) |
 | Emhttp form strings leak into write inputs | type numbers/booleans at the API and translate inside the adapter | planned (P1) |
 
 ## Usability
 
 | Finding | Change | Status |
 |---|---|---|
-| One output mode, raw JSON only | global `--output json\|table\|jsonl`; stdout carries data only, diagnostics stay on stderr | planned |
-| No way to inspect the catalog from the CLI | `actions list` with `--domain`, `--effect`, `--search`, `--write` | planned |
-| A write is plan + apply with no preview switch | `--dry-run` creates and prints the plan without applying | planned |
-| Exit codes undocumented | document 0/2/3 + HTTP status mapping in `--help` | planned |
+| One output mode, raw JSON only | global `--output json\|table\|jsonl`; stdout carries data only, diagnostics stay on stderr | done |
+| No way to inspect the catalog from the CLI | `actions` with `--domain`, `--effect`, `--search`, `--write` | done |
+| A write is plan + apply with no preview switch | `--dry-run` creates and prints the plan without applying | done |
+| Exit codes undocumented | document 0/2/3 + HTTP status mapping in `--help` and README | done |
 
 ## Performance
 
