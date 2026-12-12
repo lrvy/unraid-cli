@@ -70,12 +70,20 @@ func (c client) openRequest(method, path string, headers http.Header, body io.Re
 		return nil, errors.New("agent connection failed; check URL, TLS and connectivity")
 	}
 	if resp.StatusCode/100 != 2 {
+		// Keep the agent's own diagnosis; "HTTP 502" alone is unactionable.
+		msg := fmt.Sprintf("agent returned HTTP %d", resp.StatusCode)
+		if body, e := io.ReadAll(io.LimitReader(resp.Body, 4096)); e == nil {
+			var p struct{ Code, Message string }
+			if json.Unmarshal(body, &p) == nil && p.Message != "" {
+				msg += ": " + p.Message
+			}
+		}
 		resp.Body.Close()
 		code := 3
 		if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 422 {
 			code = 2
 		}
-		return nil, &problem{code, resp.StatusCode, fmt.Sprintf("agent returned HTTP %d", resp.StatusCode)}
+		return nil, &problem{code, resp.StatusCode, msg}
 	}
 	return resp, nil
 }

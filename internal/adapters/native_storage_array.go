@@ -47,7 +47,9 @@ func (n NativeStorage) inspectArray(start bool) (storageCheck, error) {
 	}
 	check.state = state["mdState"]
 	started := check.state == "STARTED" && state["fsState"] == "Started"
-	stopped := check.state == "STOPPED" && state["fsState"] == "Stopped"
+	// cmdInit leaves NEW_ARRAY behind; that is a stopped array with a planned
+	// reconstruction, not a running one.
+	stopped := (check.state == "STOPPED" || check.state == "NEW_ARRAY") && state["fsState"] == "Stopped"
 	if !started && !stopped {
 		return check, errTarget
 	}
@@ -74,9 +76,12 @@ func (n NativeStorage) inspectArray(start bool) (storageCheck, error) {
 	}
 	if !check.done {
 		if start {
+			// "recon P" with an idle resync counter is the plan for the coming
+			// parity build, not an active reconstruction.
+			planned := state["mdResync"] == "0" && state["mdResyncPos"] == "0"
 			if state["configValid"] != "yes" || state["sbClean"] != "yes" ||
 				state["mdNumMissing"] != "0" ||
-				strings.HasPrefix(state["mdResyncAction"], "recon") || strings.HasPrefix(state["mdResyncAction"], "clear") {
+				!planned && (strings.HasPrefix(state["mdResyncAction"], "recon") || strings.HasPrefix(state["mdResyncAction"], "clear")) {
 				return check, errTarget
 			}
 		} else {
@@ -156,7 +161,9 @@ func slotReady(state, row map[string]string) bool {
 	if (row["status"] == "DISK_NP" || row["status"] == "DISK_NP_DSBL") && row["id"] == "" && row["idSb"] == "" {
 		return true
 	}
-	if row["status"] != "DISK_OK" || row["id"] == "" || row["device"] == "" {
+	// DISK_NEW marks a never-used disk in a fresh configuration; emhttp clears
+	// it during the first parity build, so it never blocks the start.
+	if row["status"] != "DISK_OK" && row["status"] != "DISK_NEW" || row["id"] == "" || row["device"] == "" {
 		return false
 	}
 	fs := row["fsType"]

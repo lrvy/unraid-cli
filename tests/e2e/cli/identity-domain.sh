@@ -18,7 +18,7 @@ echo "== array + probe share =="
 DOMAINS="docker hardware identity network shares software storage system vm"
 DARGS=(); for d in $DOMAINS; do DARGS+=(--domain "$d=read_write"); done
 $A --state-dir "$S" policy set --global read_write "${DARGS[@]}" >/dev/null
-ACTIONS=identity.users.create,identity.users.get,identity.users.update,identity.users.delete,identity.users.password.set,identity.share_access.update,identity.registration.install_key,identity.registration.status,identity.account.status,shares.create,shares.delete,storage.array.start,storage.array.stop
+ACTIONS=shares.global.settings.update,identity.users.create,identity.users.get,identity.users.update,identity.users.delete,identity.users.password.set,identity.share_access.update,identity.registration.install_key,identity.registration.status,identity.account.status,shares.create,shares.delete,storage.array.start,storage.array.stop
 REC=$($A --state-dir "$S" token issue --actions "$ACTIONS" --out "$W/t")
 STARTED=0
 if [ "$(mdstate)" != 'mdState="STARTED"' ]; then
@@ -42,8 +42,19 @@ REF2=$($CLI --json --server https://127.0.0.1:9443 --token-file "$W/t" credentia
 apply identity.users.password.set "{\"target\":\"clitest\",\"credential_ref\":\"$REF2\"}" && P "users.password.set" || { F "password.set"; head -c 200 "$W/err"; echo; }
 
 echo "== share access =="
+# User shares must be enabled for the share forms to apply.
+apply shares.global.settings.update '{"target":"host","user_shares":"yes"}' >/dev/null 2>&1
+# emhttp reloads users.ini asynchronously after each user write; the share
+# forms are only applicable once it reports Started again.
+for i in 1 2 3 4 5; do
+  cli call shares.create --input '{"target":"identityprobe"}' --apply > "$W/rec" 2>&1
+  jq -e '.status=="succeeded"' "$W/rec" >/dev/null 2>&1 && break
+  grep -q 'HTTP 502' "$W/rec" && sleep 4 || break
+done
+if jq -e '.status=="succeeded"' "$W/rec" >/dev/null 2>&1; then P "probe share created"; else F "probe share"; head -c 400 "$W/rec"; echo; fi
 apply identity.share_access.update '{"target":"clitest","shares":["identityprobe"],"access":"read"}' && P "share_access.update read" || { F "share_access.read"; head -c 200 "$W/err"; echo; }
 apply identity.share_access.update '{"target":"clitest","shares":["identityprobe"],"access":"none"}' && P "share_access.update none" || { F "share_access.none"; head -c 200 "$W/err"; echo; }
+apply shares.delete '{"target":"identityprobe","confirm":true}' && P "probe share removed" || { F "probe share delete"; head -c 200 "$W/err"; echo; }
 
 echo "== install_key (idempotent reinstall of the current trial key) =="
 if [ -f /boot/config/Trial.key ]; then

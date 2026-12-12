@@ -18,6 +18,7 @@ mkdir -p "$ROOT/usr/local/sbin" \
 	"$ROOT/usr/local/emhttp/plugins/unraid-cli" \
 	"$ROOT/etc/rc.d"
 install -m 0755 dist/unraid-agent "$ROOT/usr/local/sbin/unraid-agent"
+install -m 0755 dist/unraid-cli "$ROOT/usr/local/sbin/unraid-cli"
 for ui_file in UnraidCLI.page settings.php access.php settings.js; do
     install -m 0644 "packaging/webui/$ui_file" "$ROOT/usr/local/emhttp/plugins/unraid-cli/$ui_file"
 done

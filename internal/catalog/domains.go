@@ -214,11 +214,36 @@ func domainActions() []Action {
 	write := func(id, kind string, p props, req []string, ev string) { add(id, "write", kind, p, req, obj, ev) }
 	fields := Object(props{"values": obj}, "values")
 	names := items(Str)
-	read("storage.array.status.get", "host", fields, "Array state from emhttp")
+	read("storage.array.status.get", "host", Object(props{
+		"state":            Str,
+		"fs_state":         Str,
+		"start_mode":       Str,
+		"started":          Bool,
+		"config_valid":     Bool,
+		"superblock_clean": Bool,
+		"mover_active":     Bool,
+		"disks": Object(props{
+			"present":  Number,
+			"missing":  Number,
+			"disabled": Number,
+			"invalid":  Number,
+		}, "present", "missing", "disabled", "invalid"),
+	}, "state", "fs_state", "started", "disks"), "Array state from emhttp")
 	for _, op := range []string{"spinup", "spindown"} {
 		add("storage.disk."+op, "exec", "disk", nil, nil, obj, "Requested power state read back from the same emhttp slot and stable disk ID")
 	}
 	read("storage.disk.list.get", "disk", items(Object(props{"id": name, "device": Str, "smart": obj}, "id", "device", "smart")), "Stable disk ID and SMART report")
+	read("storage.parity.status", "host", Object(props{
+		"state":       Str,
+		"action":      Str,
+		"active":      Bool,
+		"position":    Number,
+		"size":        Number,
+		"speed":       Number,
+		"elapsed":     Number,
+		"errors":      Number,
+		"corrections": Number,
+	}, "state", "action", "active", "position", "size"), "Parity state read from mdcmd")
 	for _, v := range []string{"start", "stop"} {
 		write("storage.array."+v, "host", nil, nil, "Array and filesystem states read back from emhttp")
 		write("storage.parity."+v, "host", nil, nil, "Parity state read from mdcmd")

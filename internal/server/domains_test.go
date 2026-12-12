@@ -74,7 +74,7 @@ type actionCase struct {
 // Expected is a fragment of the decoded JSON (encoded compactly below).
 // For a write the table checks the state of its own backend, not just HTTP 200.
 var domainCases = []actionCase{
-	{"storage.array.status.get", M{}, `"mdState":"STARTED"`, "array"},
+	{"storage.array.status.get", M{}, `"state":"STARTED"`, "array"},
 	{"storage.array.start", M{}, "", "changeArray"},
 	{"storage.array.stop", M{"target": "host"}, "", "changeArray"},
 	{"storage.disk.spinup", M{"target": "serial-1"}, "", "spin"},
@@ -82,7 +82,7 @@ var domainCases = []actionCase{
 	{"storage.disk.list.get", M{"target": "serial-1"}, `"temperature":35`, "disks"},
 	{"storage.parity.pause", M{}, "", "changeParity"}, {"storage.parity.resume", M{}, "", "changeParity"},
 	{"storage.parity.history.get", M{}, `"items":[]`, "parityHistory"},
-	{"storage.parity.start", M{}, "", "changeParity"}, {"storage.parity.stop", M{}, "", "changeParity"}, {"storage.parity.status", M{}, `"active":"false"`, "parity"},
+	{"storage.parity.start", M{}, "", "changeParity"}, {"storage.parity.stop", M{}, "", "changeParity"}, {"storage.parity.status", M{}, `"active":false`, "parity"},
 	{"shares.list.get", M{"target": "media"}, `"items":["media"]`, "shares"}, {"shares.config.get", M{"target": "media"}, `"comment":"original"`, "config"}, {"shares.config.update", M{"target": "media", "comment": "changed"}, "", "update"}, {"shares.files.list", M{"target": "media"}, `"items":["song.flac"]`, "files"},
 	{"vm.list.get", M{}, vmID, "domains"}, {"vm.lifecycle.start", M{"target": vmID}, "", "lifecycle"}, {"vm.lifecycle.stop", M{"target": vmID}, "", "lifecycle"}, {"vm.snapshot.create", M{"target": vmID, "name": "before-upgrade"}, "", "snapshot"},
 	{"vm.lifecycle.pause", M{"target": vmID}, "", "lifecycle"},

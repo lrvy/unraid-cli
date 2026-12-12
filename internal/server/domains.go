@@ -283,13 +283,21 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 	id, _ := op.input["target"].(string)
 	switch op.a.ID {
 	case "storage.array.status.get":
-		return s.Storage.Array(ctx)
+		f, e := s.Storage.Array(ctx)
+		if e != nil {
+			return nil, e
+		}
+		return arrayStatusBodyFrom(f)
 	case "storage.disk.list.get":
 		return scopedList(ctx, id, s.Storage.Disks, func(d adapters.Disk) string { return d.ID })
 	case "storage.parity.history.get":
 		return s.Storage.ParityHistory(ctx)
 	case "storage.parity.status":
-		return s.Storage.Parity(ctx)
+		f, e := s.Storage.Parity(ctx)
+		if e != nil {
+			return nil, e
+		}
+		return parityStatusBodyFrom(f)
 	case "shares.list.get":
 		return scopedList(ctx, id, s.Shares.Names, nameOf)
 	case "shares.config.get":

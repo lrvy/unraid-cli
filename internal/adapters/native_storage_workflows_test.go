@@ -123,6 +123,45 @@ func TestParityPlanBindsPhaseAndJobWithoutBindingProgress(t *testing.T) {
 const readyArray = "configValid=yes\nsbClean=yes\nmdNumDisabled=0\nmdNumInvalid=0\nmdNumMissing=0\nmdResyncAction=check P\nmdResync=0\nmdResyncPos=0\nshareMoverActive=no\nstartMode=Normal\n"
 const readyDisk = "[disk1]\ntype=Data\nid=serial-1\ndevice=sdb\nstatus=DISK_OK\nfsType=xfs\n"
 
+func TestArrayStartsWithNewDisks(t *testing.T) {
+	// A fresh configuration reports DISK_NEW until the first build clears it.
+	dir := t.TempDir()
+	n := NativeStorage{arrayINI: filepath.Join(dir, "var.ini"), disksINI: filepath.Join(dir, "disks.ini"), moverPID: filepath.Join(dir, "mover.pid"), tool: mockTool(t)}
+	fixtureFile(t, n.disksINI, strings.ReplaceAll(readyDisk, "status=DISK_OK", "status=DISK_NEW"))
+	fixtureFile(t, n.arrayINI, "mdState=NEW_ARRAY\nfsState=Stopped\n"+strings.ReplaceAll(readyArray, "check P", "recon P"))
+	if _, err := n.HostStorageVersion(t.Context(), "storage.array.start"); err != nil {
+		t.Fatalf("preflight refused DISK_NEW: %v", err)
+	}
+	// A genuinely broken disk still blocks it.
+	fixtureFile(t, n.disksINI, strings.ReplaceAll(readyDisk, "status=DISK_OK", "status=DISK_INVALID"))
+	if _, err := n.HostStorageVersion(t.Context(), "storage.array.start"); err == nil {
+		t.Fatal("preflight accepted DISK_INVALID")
+	}
+}
+
+func TestArrayStartsAfterInitWithPendingParityBuild(t *testing.T) {
+	// cmdInit leaves NEW_ARRAY behind with "recon P" planned and an idle
+	// resync counter; that array must start, and a STOPPED one behaves alike.
+	dir := t.TempDir()
+	n := NativeStorage{arrayINI: filepath.Join(dir, "var.ini"), disksINI: filepath.Join(dir, "disks.ini"), moverPID: filepath.Join(dir, "mover.pid"), tool: mockTool(t)}
+	fixtureFile(t, n.disksINI, readyDisk)
+	for _, state := range []string{
+		"mdState=NEW_ARRAY\nfsState=Stopped\n" + strings.ReplaceAll(readyArray, "check P", "recon P"),
+		"mdState=STOPPED\nfsState=Stopped\n" + strings.ReplaceAll(readyArray, "check P", "recon P"),
+		"mdState=STOPPED\nfsState=Stopped\n" + strings.ReplaceAll(readyArray, "check P", "clear"),
+	} {
+		fixtureFile(t, n.arrayINI, state)
+		if _, err := n.HostStorageVersion(t.Context(), "storage.array.start"); err != nil {
+			t.Fatalf("preflight refused a planned build: %q", state)
+		}
+	}
+	// An active reconstruction still blocks the start.
+	fixtureFile(t, n.arrayINI, strings.Replace("mdState=STOPPED\nfsState=Stopped\n"+strings.ReplaceAll(readyArray, "check P", "recon P"), "mdResync=0", "mdResync=100", 1))
+	if _, err := n.HostStorageVersion(t.Context(), "storage.array.start"); err == nil {
+		t.Fatal("preflight accepted an active reconstruction")
+	}
+}
+
 func TestArrayRefusesUnsafeOrUnverifiableJobs(t *testing.T) {
 	dir := t.TempDir()
 	n := NativeStorage{arrayINI: filepath.Join(dir, "var.ini"), disksINI: filepath.Join(dir, "disks.ini"), moverPID: filepath.Join(dir, "mover.pid"), tool: mockTool(t)}
@@ -137,8 +176,6 @@ func TestArrayRefusesUnsafeOrUnverifiableJobs(t *testing.T) {
 		{false, strings.ReplaceAll(started, "mdResyncPos=0", "mdResyncPos=12"), readyDisk},
 		{false, strings.ReplaceAll(started, "shareMoverActive=no", "shareMoverActive=yes"), readyDisk},
 		{false, strings.ReplaceAll(started, "mdResyncPos=0", ""), readyDisk},
-		{true, strings.ReplaceAll(stopped, "check P", "recon P"), readyDisk},
-		{true, strings.ReplaceAll(stopped, "check P", "clear"), readyDisk},
 		{true, stopped, strings.ReplaceAll(readyDisk, "status=DISK_OK", "status=DISK_DSBL")},
 		{true, stopped, strings.ReplaceAll(readyDisk, "status=DISK_OK", "status=DISK_INVALID")},
 		{true, strings.ReplaceAll(stopped, "sbClean=yes", "sbClean=no"), readyDisk},

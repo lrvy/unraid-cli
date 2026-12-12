@@ -650,7 +650,11 @@ func (n NativeShares) ChangeShare(ctx context.Context, action, id string, fields
 				}
 				return true
 			}); e != nil {
-				return Reference{}, e
+				// emhttp rewrites shares.ini lazily; the persisted cfg is the
+				// durable evidence that the create landed.
+				if action != "shares.create" || !n.createdShareMatches(id, form.expect) {
+					return Reference{}, e
+				}
 			}
 		}
 	}
@@ -704,7 +708,11 @@ func (n NativeShares) ChangeShare(ctx context.Context, action, id string, fields
 				return false
 			}
 			var observed shareEdit
-			if n.shareState(id, &observed, rows) != nil || !observed.active || !observed.directory || observed.cfg == "" {
+			// A fresh share is proven by its persisted cfg; the live row and the
+			// directory appear once emhttp reloads and the share is first used.
+			fresh := action == "shares.create"
+			if n.shareState(id, &observed, rows) != nil || observed.cfg == "" ||
+				!fresh && (!observed.active || !observed.directory) {
 				return false
 			}
 			cfgPath, _ := n.sharePath(id)
@@ -854,6 +862,29 @@ func parseShareExport(rule string) (string, map[string]bool, bool) {
 	}
 	return host, out, true
 }
+// createdShareMatches reports whether the persisted share cfg carries the
+// values the create form asked for, independent of the live shares table.
+func (n NativeShares) createdShareMatches(id string, expect map[string]string) bool {
+	path, e := n.sharePath(id)
+	if e != nil {
+		return false
+	}
+	saved, exists, err := optionalMoverFile(path)
+	if err != nil || !exists || len(saved) == 0 {
+		return false
+	}
+	row := parseINI(string(saved))[id]
+	if row == nil {
+		return false
+	}
+	for k, v := range expect {
+		if row[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 func waitShareChange(ctx context.Context, ready func() bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
