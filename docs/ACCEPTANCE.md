@@ -70,6 +70,15 @@ The identity, parity/pool and VM suites now pass end to end on the trial guest:
 apply requires `fsState=Stopped` and the exact member list, and the scripted
 stop raced the transition on the last sweep.
 
+`storage.array.new_config` now verifies end to end as well. The action refuses
+when the configuration is already initialised (`NEW_ARRAY`) and otherwise clears
+the superblock, leaves `NEW_ARRAY`, and the next start rebuilds the config:
+
+- `newconfig-domain.sh` — `PASS init applied`, `super.dat` gone,
+  `mdState=NEW_ARRAY`, then start reaches `STARTED` with `disk1` mounted. The
+  member list must name every preserved slot (parity/data plus pools, minus the
+  dedicated boot slot); a short list is refused by design.
+
 Environment limits on this guest, all outside the candidate: no Docker daemon and no libvirt, so the docker and vm reads are skipped while their settings writes are exercised; the Guest's `/boot/config/plugins/dynamix.my.servers/` carries no GraphQL API key, so `identity.apikeys` writes stay unavailable (the probe correctly hides them). `user_shares` is written and read back through the native encoding (`yes`→`e`, `no`→`-` in `share.cfg`).
 
 ## Inventory reconciliation
