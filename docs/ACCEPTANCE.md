@@ -55,6 +55,21 @@ Four more defects surfaced during the identity and new-config work:
 
 Still open on this guest: `shares.acceptance` (the two fixes above target its remaining causes and need one more guest run), `identity.registration.install_key` (the credential channel is UTF-8 JSON, and an Unraid key is binary, so it needs a binary-safe carrier in v0.2), and the parity/pool/VM groups (the lab host was offline for a Windows update).
 
+The identity, parity/pool and VM suites now pass end to end on the trial guest:
+
+- `identity-domain.sh` — 12/12: user create/list/update/password/delete, share
+  create, grant read, revoke access, share delete, `registration.install_key`,
+  trial state unchanged.
+- `parity-pool-domain.sh` — 6 pass, 2 skips: array start with parity, parity
+  status, mover run; the skips are a completed sync and an unmounted pool.
+- `vm-domain.sh` — 14 pass, 1 skip: libvirt bring-up, list, create, config, disks,
+  start, usage counters, force stop, logs, delete; the skip is the ACPI stop a
+  diskless domain cannot honour.
+
+`storage.array.new_config` still needs a dedicated stop→apply→start check: the
+apply requires `fsState=Stopped` and the exact member list, and the scripted
+stop raced the transition on the last sweep.
+
 Environment limits on this guest, all outside the candidate: no Docker daemon and no libvirt, so the docker and vm reads are skipped while their settings writes are exercised; the Guest's `/boot/config/plugins/dynamix.my.servers/` carries no GraphQL API key, so `identity.apikeys` writes stay unavailable (the probe correctly hides them). `user_shares` is written and read back through the native encoding (`yes`→`e`, `no`→`-` in `share.cfg`).
 
 ## Inventory reconciliation
