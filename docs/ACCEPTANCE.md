@@ -31,6 +31,7 @@ A second disposable guest closed the running-array gap above. It is a VMware VM 
 
 | Gate | Command (in guest) | Result |
 | --- | --- | --- |
+| Repository gates (Linux) | `go vet ./...` and `go test ./...` on the candidate tree | clean, every package `ok` (adapters 19.1 s, server 23.1 s), including the nextboot staging exchange |
 | Running-array lifecycle | `UNRAID_ARRAY_LIFECYCLE_E2E=1 bash tests/e2e/native/storage-array-lifecycle.sh` | `ARRAY_LIFECYCLE_PASS` — normal start through emhttp and the md driver with disk1 XFS mounted, stop with disk1 unmounted, maintenance start with disk1 unmounted and the dedicated boot partition still mounted; every receipt is re-read through `run lookup` and compared byte for byte |
 | Nine-domain read/write matrix | CLI against the installed plugin, 23 actions | 26 PASS / 0 FAIL / 3 SKIP — system, storage, network, shares, docker, vm, software, hardware and identity reads and writes; every write is read back and restored, `share.cfg`/`disk.cfg`/`ident.cfg` end byte-identical |
 | Slot assignment on an empty slot | `storage.disk.slot.assign` for `disk1` | `succeeded`; `disk.cfg` carries `diskId.0`, `mdNumDisks=1` |
@@ -162,7 +163,7 @@ The table lists action suffixes by domain. The action table also records positiv
 
 | Domain | No guest observation | Release-kernel fixture only | Installed negative only | Installed partial progress only |
 | --- | --- | --- | --- | --- |
-| storage | `array.new_config`, `disk.spindown`, `disk.spinup`, `mover.run` | `disk.btrfs.balance.cancel`, `disk.filesystem.check.cancel`, `disk.filesystem.check.start`, `disk.zfs.scrub.cancel`, `disk.zfs.scrub.start`, `disk.zfs.upgrade`, `pool.zfs.scrub.schedule.update`, `trim.run` | `array.maintenance_mode.start`, `array.start`, `disk.clear`, `disk.format`, `disk.rebuild.cancel`, `disk.rebuild.start`, `disk.smart.test.abort`, `parity.pause`, `parity.resume`, `parity.start`, `parity.stop`, `pool.erase` | `array.stop` |
+| storage | `array.new_config`, `disk.spindown`, `disk.spinup`, `mover.run` | `disk.btrfs.balance.cancel`, `disk.filesystem.check.cancel`, `disk.filesystem.check.start`, `disk.zfs.scrub.cancel`, `disk.zfs.scrub.start`, `disk.zfs.upgrade`, `pool.zfs.scrub.schedule.update`, `trim.run` | `disk.clear`, `disk.rebuild.cancel`, `disk.rebuild.start`, `disk.smart.test.abort`, `parity.pause`, `parity.resume`, `parity.start`, `parity.stop`, `pool.erase` | — |
 | shares | `config.update`, `create`, `delete`, `nfs.export.update`, `rename`, `smb.export.update` | — | — | — |
 | network | — | — | `tls_certificate.provision`, `wireless.update` | — |
 | identity | `registration.install_key`, `share_access.update` | — | — | — |

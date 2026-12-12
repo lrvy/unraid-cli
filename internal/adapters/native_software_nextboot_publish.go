@@ -51,7 +51,14 @@ func nextbootTree(src, dst string) (string, error) {
 			return err
 		}
 		owner := st.Sys().(*syscall.Stat_t)
-		fmt.Fprintf(h, "%q %d %d %d %d\n", rel, st.Mode(), owner.Uid, owner.Gid, st.ModTime().UnixNano())
+		// A directory's mtime follows the filesystem's rename semantics and
+		// moves on any child add or remove; the entries themselves are hashed,
+		// so only regular files carry their own modification time.
+		if st.IsDir() {
+			fmt.Fprintf(h, "%q dir %d %d %d\n", rel, st.Mode(), owner.Uid, owner.Gid)
+		} else {
+			fmt.Fprintf(h, "%q %d %d %d %d\n", rel, st.Mode(), owner.Uid, owner.Gid, st.ModTime().UnixNano())
+		}
 		q := filepath.Join(dst, rel)
 		if st.IsDir() {
 			dir, e := root.Open(rel)
