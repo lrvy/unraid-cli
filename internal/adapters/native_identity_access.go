@@ -158,7 +158,10 @@ func (n *NativeIdentity) AccessVersion(ctx context.Context, key string) (string,
 			return "", errTarget
 		}
 		r := parseINI(string(b))[id]
-		if r == nil || r["export"] == "-" || r["export"] == "" {
+		// The share must exist; its export state is not part of the access map
+		// this action rewrites, and requiring an export blocked granting access
+		// to a freshly created share.
+		if r == nil {
 			return "", errTarget
 		}
 		return hash(strings.Join([]string{string(cfg), string(config), r["security"], r["export"], r["readList"], r["writeList"]}, "\x00")), nil

@@ -57,12 +57,25 @@ Implemented:
    "size":8388608,"speed":5000,"elapsed":209715,"errors":0,"corrections":2}
   ```
 
-Both are in the OpenAPI with real types (`boolean`, `integer`, nested closed
-objects) and are unit-tested for shape and for rejecting non-numeric counters.
+- `hardware.sensors.get`
+  ```json
+  {"items":[{"chip":"hwmon0","sensor":"temp1_input","value":41000}],
+   "available":true}
+  ```
+- `vm.usage.get`
+  ```json
+  {"cpu":{"time_ns":15500,"user_ns":0,"system_ns":0},
+   "balloon":{"current_kib":1048576,"maximum_kib":2097152,"rss_kib":0,"available_kib":0,"unused_kib":0},
+   "block":[{"index":0,"read_bytes":512,"write_bytes":0}]}
+  ```
+
+All four are in the OpenAPI with real types (`boolean`, `integer`, arrays of
+closed objects) and are unit-tested for shape, catalog-schema validity, and for
+rejecting non-numeric counters.
 
 ## Remaining work
 
-1. Convert the other 18 untyped read bodies with the same pattern, choosing
+1. Convert the other 16 untyped read bodies with the same pattern, choosing
    snake_case names and integer/boolean types.
 2. Type the write inputs where the native form carries structure: numbers as
    `integer`, flags as `boolean`, and translate to the emhttp representation

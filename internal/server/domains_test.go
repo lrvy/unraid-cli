@@ -91,14 +91,14 @@ var domainCases = []actionCase{
 	{"vm.autostart.update", M{"target": vmID, "enabled": true}, "", "setAutostart"},
 	{"vm.memory.update", M{"target": vmID, "memory_mib": 2048}, "", "resizeVM"},
 	{"vm.vcpu.update", M{"target": vmID, "vcpus": 4}, "", "resizeVM"},
-	{"vm.usage.get", M{"target": vmID}, `"cpu.time":"15500"`, "vmUsage"},
+	{"vm.usage.get", M{"target": vmID}, `"time_ns":15500`, "vmUsage"},
 	{"vm.snapshot.list", M{"target": vmID}, `"items":["before change","latest"]`, "listSnapshots"},
 	{"vm.snapshot.revert", M{"target": vmID, "name": savedSnapshot}, "", "revertSnapshot"},
 	{"vm.snapshot.delete", M{"target": vmID, "name": savedSnapshot}, "", "deleteSnapshot"},
 	{"network.interfaces.get", M{}, `"ifname":"eth0"`, "interfaces"}, {"network.routes.get", M{}, `"dst":"default"`, "routes"}, {"network.settings.get", M{}, `"hostname":"mock"`, "settings"}, {"network.settings.update", M{"hostname": "new-host"}, "", "hostname"},
 	{"identity.users.get", M{}, `"items":["alice"]`, "users"}, {"identity.share_access.update", M{"target": "alice", "shares": []string{"media", "backup"}, "access": "write"}, "", "shareAccess"}, {"identity.credential.set", M{"target": "alice"}, "", "credential"},
 	{"software.plugins.get", M{}, `"items":["sample"]`, "plugins"}, {"software.plugin.install", M{"target": "sample"}, "", "plugin"}, {"software.plugin.remove", M{"target": "sample"}, "", "plugin"}, {"software.os_update.check", M{}, `"installed":"mock"`, "osUpdate"},
-	{"hardware.sensors.get", M{}, `"cpu":"41000"`, "sensors"}, {"hardware.usb.get", M{}, `"1-1":"example"`, "usb"}, {"hardware.ups.get", M{}, `"available":false,"reason":"no UPS configured"`, "ups"},
+	{"hardware.sensors.get", M{}, `"value":41000`, "sensors"}, {"hardware.usb.get", M{}, `"1-1":"example"`, "usb"}, {"hardware.ups.get", M{}, `"available":false,"reason":"no UPS configured"`, "ups"},
 	{"system.time.get", M{}, `2023-11-14T22:13:20Z`, "time"}, {"system.time.set", M{"time": "2030-03-01T12:00:00Z"}, "", "setTime"}, {"system.notifications.list", M{}, `"items":["existing"]`, "notifications"}, {"system.notifications.send", M{"message": "Hello"}, "", "send"}, {"system.diagnostics.export", M{}, `"target":"host"`, "diagnostics"},
 }
 

@@ -27,7 +27,6 @@ if [ "$(mdstate)" != 'mdState="STARTED"' ]; then
   STARTED=1
 fi
 echo "array: $(mdstate)"
-apply shares.create '{"target":"identityprobe"}' >/dev/null || true
 sleep 1
 
 echo "== users =="
@@ -47,13 +46,20 @@ apply shares.global.settings.update '{"target":"host","user_shares":"yes"}' >/de
 # emhttp reloads users.ini asynchronously after each user write; the share
 # forms are only applicable once it reports Started again.
 for i in 1 2 3 4 5; do
-  cli call shares.create --input '{"target":"identityprobe"}' --apply > "$W/rec" 2>&1
+  cli call shares.create --input '{"target":"identityprobe"}' --apply > "$W/rec" 2>"$W/err"
   jq -e '.status=="succeeded"' "$W/rec" >/dev/null 2>&1 && break
   grep -q 'HTTP 502' "$W/rec" && sleep 4 || break
 done
 if jq -e '.status=="succeeded"' "$W/rec" >/dev/null 2>&1; then P "probe share created"; else F "probe share"; head -c 400 "$W/rec"; echo; fi
-apply identity.share_access.update '{"target":"clitest","shares":["identityprobe"],"access":"read"}' && P "share_access.update read" || { F "share_access.read"; head -c 200 "$W/err"; echo; }
-apply identity.share_access.update '{"target":"clitest","shares":["identityprobe"],"access":"none"}' && P "share_access.update none" || { F "share_access.none"; head -c 200 "$W/err"; echo; }
+# emhttp publishes the new share to sec.ini asynchronously.
+for i in 1 2 3 4; do
+  apply identity.share_access.update '{"target":"clitest","shares":["identityprobe"],"access":"read"}' && break
+  sleep 3
+done && P "share_access.update read" || { F "share_access.read"; head -c 200 "$W/err"; echo; }
+for i in 1 2 3 4; do
+  apply identity.share_access.update '{"target":"clitest","shares":["identityprobe"],"access":"none"}' && break
+  sleep 3
+done && P "share_access.update none" || { F "share_access.none"; head -c 200 "$W/err"; echo; }
 apply shares.delete '{"target":"identityprobe","confirm":true}' && P "probe share removed" || { F "probe share delete"; head -c 200 "$W/err"; echo; }
 
 echo "== install_key (idempotent reinstall of the current trial key) =="

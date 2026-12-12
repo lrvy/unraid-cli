@@ -257,7 +257,7 @@ func domainActions() []Action {
 	actions = append(actions, storageDiskAdminActions()...)
 	actions = append(actions, storagePoolActions()...)
 	read("storage.parity.history.get", "host", items(Object(props{"date": Str, "duration": Str, "speed": Str, "status": Str, "errors": Str, "action": Str, "size": Str}, "date", "duration", "speed", "status", "errors", "action", "size")), "Native parity history records, newest first")
-	read("storage.parity.status", "host", fields, "mdcmd check status")
+
 	actions = append(actions, shareActions()...)
 	for _, op := range []string{"pause", "resume", "force_stop"} {
 		write("vm.lifecycle."+op, "vm", nil, nil, "Read back domain state by UUID")
@@ -265,7 +265,25 @@ func domainActions() []Action {
 	write("vm.memory.update", "vm", props{"memory_mib": {Type: "integer", Minimum: 1, Maximum: 1 << 30}}, []string{"memory_mib"}, "Inactive libvirt definition with verified maximum memory in KiB")
 	write("vm.vcpu.update", "vm", props{"vcpus": {Type: "integer", Minimum: 1, Maximum: 4096}}, []string{"vcpus"}, "Inactive libvirt definition with verified maximum vCPU count")
 	actions = append(actions, vmManagementActions()...)
-	read("vm.usage.get", "vm", fields, "Scoped raw libvirt CPU time (ns), balloon memory (KiB), and block I/O counters")
+	read("vm.usage.get", "vm", Object(props{
+		"cpu": Object(props{
+			"time_ns":   Number,
+			"user_ns":   Number,
+			"system_ns": Number,
+		}, "time_ns", "user_ns", "system_ns"),
+		"balloon": Object(props{
+			"current_kib":   Number,
+			"maximum_kib":   Number,
+			"rss_kib":       Number,
+			"available_kib": Number,
+			"unused_kib":    Number,
+		}, "current_kib", "maximum_kib", "rss_kib", "available_kib", "unused_kib"),
+		"block": {Type: "array", Items: &Schema{Type: "object", Properties: props{
+			"index":       Number,
+			"read_bytes":  Number,
+			"write_bytes": Number,
+		}, Required: []string{"index", "read_bytes", "write_bytes"}, Additional: boolPtr(false)}},
+	}, "cpu", "balloon", "block"), "Scoped libvirt CPU nanoseconds, balloon KiB and block byte counters")
 	write("vm.autostart.update", "vm", props{"enabled": Bool}, []string{"enabled"}, "Autostart setting read back from the same UUID")
 	read("vm.list.get", "vm", names, "libvirt domain UUIDs")
 	write("vm.snapshot.create", "vm", props{"name": name}, []string{"name"}, "Snapshot name read back from libvirt")
@@ -342,7 +360,15 @@ func domainActions() []Action {
 	actions = append(actions, ssoProviderActions()...)
 	actions = append(actions, hardwareActions()...)
 	hardwareFields := Object(props{"values": obj, "available": Bool, "reason": Str}, "values", "available")
-	read("hardware.sensors.get", "host", hardwareFields, "hwmon input readings")
+	read("hardware.sensors.get", "host", Object(props{
+		"items": {Type: "array", Items: &Schema{Type: "object", Properties: props{
+			"chip":   Str,
+			"sensor": Str,
+			"value":  Number,
+		}, Required: []string{"chip", "sensor", "value"}, Additional: boolPtr(false)}},
+		"available": Bool,
+		"reason":    Str,
+	}, "items", "available"), "hwmon input readings")
 	read("hardware.usb.get", "host", hardwareFields, "USB vendor/product identifiers")
 	read("hardware.ups.get", "host", Object(props{"available": Bool, "reason": Str, "values": obj}, "available"), "upsc values or an unavailable reason")
 	read("system.time.get", "host", Object(props{"time": Str}, "time"), "Local clock in RFC3339")
@@ -455,6 +481,8 @@ func (a Action) ValidScope(key string) bool {
 	v, ok := strings.CutPrefix(key, a.Target+":")
 	return ok && targetSchema(a.Target).Valid(v)
 }
+func boolPtr(b bool) *bool { return &b }
+
 func (a Action) domainTargets(m M) ([]string, error) {
 	if a.ID == IgnoredReleaseClear {
 		return ignoredReleaseClearTargets(m)

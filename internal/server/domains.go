@@ -345,7 +345,11 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		}
 		return s.VMs.Log(ctx, id, tail)
 	case "vm.usage.get":
-		return s.VMs.Usage(ctx, id)
+		f, e := s.VMs.Usage(ctx, id)
+		if e != nil {
+			return nil, e
+		}
+		return usageBodyFrom(f)
 	case "vm.list.get":
 		return scopedList(ctx, id, s.VMs.Domains, nameOf)
 	case "vm.snapshot.list":
@@ -401,7 +405,10 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		return s.Hardware.HardwareReport(ctx, op.a.ID)
 	case "hardware.sensors.get":
 		v, err := s.Hardware.Sensors(ctx)
-		return hwReadings(v, err, "no hwmon sensor inputs present")
+		if err != nil {
+			return nil, err
+		}
+		return sensorsBodyFrom(v)
 	case "hardware.usb.get":
 		v, err := s.Hardware.USB(ctx)
 		return hwReadings(v, err, "no USB device identifiers present")
