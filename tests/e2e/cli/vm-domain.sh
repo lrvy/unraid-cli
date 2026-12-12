@@ -47,7 +47,7 @@ echo "== lifecycle =="
 apply vm.lifecycle.start "{\"target\":\"$ID\"}" && P "vm.lifecycle.start" || { F "start"; head -c 300 "$W/err"; echo; }
 for i in $(seq 1 20); do [ "$(domstate "$ID")" = "running" ] && break; sleep 2; done
 [ "$(domstate "$ID")" = "running" ] && P "vm runs" || { F "vm state: $(domstate "$ID")"; }
-cli call vm.usage.get --input "{\"target\":\"$ID\"}" | jq -e '.values != null' >/dev/null 2>&1 && P "vm.usage.get" || { F "usage"; cli call vm.usage.get --input "{\"target\":\"$ID\"}" | head -c 200; echo; }
+cli call vm.usage.get --input "{\"target\":\"$ID\"}" | jq -e '.cpu.time_ns != null and (.balloon|type)=="object"' >/dev/null 2>&1 && P "vm.usage.get" || { F "usage"; cli call vm.usage.get --input "{\"target\":\"$ID\"}" | head -c 200; echo; }
 # A diskless VM has no guest agent to honour ACPI, so a graceful stop may time out;
 # the hard stop is the honest path and must work.
 apply vm.lifecycle.stop "{\"target\":\"$ID\"}" && P "vm.lifecycle.stop" || K "vm.lifecycle.stop (no ACPI responder)"
