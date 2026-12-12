@@ -83,7 +83,7 @@ var domainCases = []actionCase{
 	{"storage.parity.pause", M{}, "", "changeParity"}, {"storage.parity.resume", M{}, "", "changeParity"},
 	{"storage.parity.history.get", M{}, `"items":[]`, "parityHistory"},
 	{"storage.parity.start", M{}, "", "changeParity"}, {"storage.parity.stop", M{}, "", "changeParity"}, {"storage.parity.status", M{}, `"active":false`, "parity"},
-	{"shares.list.get", M{"target": "media"}, `"items":["media"]`, "shares"}, {"shares.config.get", M{"target": "media"}, `"comment":"original"`, "config"}, {"shares.config.update", M{"target": "media", "comment": "changed"}, "", "update"}, {"shares.files.list", M{"target": "media"}, `"items":["song.flac"]`, "files"},
+	{"shares.list.get", M{"target": "media"}, `"name":"media"`, "shares"}, {"shares.config.get", M{"target": "media"}, `"comment":"original"`, "config"}, {"shares.config.update", M{"target": "media", "comment": "changed"}, "", "update"}, {"shares.files.list", M{"target": "media"}, `"items":["song.flac"]`, "files"},
 	{"vm.list.get", M{}, vmID, "domains"}, {"vm.lifecycle.start", M{"target": vmID}, "", "lifecycle"}, {"vm.lifecycle.stop", M{"target": vmID}, "", "lifecycle"}, {"vm.snapshot.create", M{"target": vmID, "name": "before-upgrade"}, "", "snapshot"},
 	{"vm.lifecycle.pause", M{"target": vmID}, "", "lifecycle"},
 	{"vm.lifecycle.resume", M{"target": vmID}, "", "lifecycle"},

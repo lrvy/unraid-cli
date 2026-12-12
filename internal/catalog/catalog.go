@@ -97,10 +97,49 @@ func (s Schema) Valid(v any) bool {
 	return true
 }
 
+
+// SummaryOrTitle renders a stable human title from the action ID when the
+// catalog did not set one ("storage.array.status.get" -> "Storage array status").
+func (a Action) SummaryOrTitle() string {
+	if a.Summary != "" {
+		return a.Summary
+	}
+	parts := strings.Split(a.ID, ".")
+	if len(parts) > 1 && (parts[len(parts)-1] == "get" || parts[len(parts)-1] == "list") {
+		parts = parts[:len(parts)-1]
+	}
+	out := make([]string, 0, len(parts))
+	for i, p := range parts {
+		p = strings.ReplaceAll(p, "_", " ")
+		if i > 0 {
+			out = append(out, p)
+			continue
+		}
+		if p != "" {
+			out = append(out, strings.ToUpper(p[:1])+p[1:])
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// MCPHints expresses the action in MCP tool-annotation terms so an agent can
+// decide whether a call needs confirmation or is safe to retry.
+func (a Action) MCPHints() map[string]bool {
+	read := a.Effect == "read"
+	open := a.Backend == "graphql" || strings.HasPrefix(a.ID, "software.") || strings.HasPrefix(a.ID, "network.")
+	return map[string]bool{
+		"readOnlyHint":    read,
+		"destructiveHint": !read,
+		"idempotentHint":  read || strings.HasSuffix(a.ID, ".set") || strings.Contains(a.ID, ".assign") || strings.Contains(a.ID, ".unassign"),
+		"openWorldHint":   open,
+	}
+}
+
 type Action struct {
 	Backend   string   `json:"backend,omitempty"`
 	Requires  []string `json:"requires,omitempty"`
 	ID        string   `json:"id"`
+	Summary   string   `json:"summary,omitempty"`
 	Effect    string   `json:"effect"`
 	Target    string   `json:"target_kind"`
 	Input     Schema   `json:"input_schema"`

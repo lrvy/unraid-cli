@@ -299,7 +299,7 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		}
 		return parityStatusBodyFrom(f)
 	case "shares.list.get":
-		return scopedList(ctx, id, s.Shares.Names, nameOf)
+		return s.sharesList(ctx, id)
 	case "shares.config.get":
 		return s.Shares.Config(ctx, id)
 	case "shares.jobs.queue.get":

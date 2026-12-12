@@ -18,6 +18,7 @@ import (
 )
 
 type client struct {
+	output string
 	base, token string
 	http        *http.Client
 	out, err    io.Writer
@@ -94,6 +95,7 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 	tok := fs.String("token", "", "bearer token")
 	file := fs.String("token-file", "", "read bearer from file")
 	skip := fs.Bool("insecure", false, "skip TLS verification")
+	output := fs.String("output", "json", "output mode: json, jsonl or table")
 	fs.Bool("json", true, "JSON output (default)")
 	v := fs.Bool("version", false, "print version")
 	if fs.Parse(args) != nil {
@@ -133,7 +135,22 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: *skip}
 	defer tr.CloseIdleConnections()
-	c := client{strings.TrimRight(*server, "/") + "/api/v2", *tok, &http.Client{Transport: tr, Timeout: 6 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, out, stderr}
+	switch *output {
+	case "json", "jsonl", "table":
+	default:
+		fmt.Fprintln(stderr, "invalid --output mode")
+		return 2
+	}
+	c := client{
+		output: *output,
+		base:   strings.TrimRight(*server, "/") + "/api/v2",
+		token:  *tok,
+		http: &http.Client{Transport: tr, Timeout: 6 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
+		out: out,
+		err: stderr,
+	}
 	e = c.run(fs.Args())
 	if e == nil {
 		return 0
@@ -146,8 +163,9 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 	return 3
 }
 func (c client) run(args []string) error {
-	if len(args) == 0 {
-		return usage("expected info, domains, workflows, workflow describe, plan, call, run lookup, credential claim/put or artifact get/put")
+	if len(args) == 0 || args[0] == "help" {
+		fmt.Fprint(c.out, helpText)
+		return nil
 	}
 	var b []byte
 	var e error
@@ -180,6 +198,8 @@ func (c client) run(args []string) error {
 		} else {
 			b, e = c.putFile(args, true)
 		}
+	case "actions":
+		b, e = c.listActions(args)
 	case "artifact":
 		if len(args) > 1 && args[1] == "put" {
 			b, e = c.putFile(args, false)
@@ -198,6 +218,34 @@ func (c client) run(args []string) error {
 	if !json.Valid(b) {
 		return errors.New("invalid JSON from agent")
 	}
-	_, e = fmt.Fprintln(c.out, string(bytes.TrimSpace(b)))
-	return e
+	return render(c.out, b, c.output)
 }
+
+const helpText = `unraid-cli <command> [flags]
+
+Commands
+  info                              agent version and backend
+  domains                           domain list with modes
+  workflows                         workflow list
+  actions [--domain D] [--effect E] [--search S] [--write]
+                                    catalog discovery
+  workflow describe <workflow>      action schemas for a workflow
+  plan <action> --input JSON|@file  plan a mutation without applying it
+  call <action> --input JSON|@file [--apply] [--dry-run] [--plan ID] [--request-id UUID]
+                                    read, or plan/apply a mutation
+  run lookup <runId|requestId>      receipt lookup
+  credential put --file PATH --action A --target T [--kind password|license_key|json]
+  credential claim <ref> --out PATH
+  artifact get <id> --out PATH | artifact put ...
+  version                           print the version
+
+Global flags
+  --server URL        agent base URL (default https://127.0.0.1:9443)
+  --token | --token-file
+  --insecure          skip TLS verification (loopback only)
+  --output json|jsonl|table
+                      data format on stdout (default json); diagnostics use stderr
+
+Exit codes
+  0 success   2 usage, authorization or input refused   3 backend or agent error
+`

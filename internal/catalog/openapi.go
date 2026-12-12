@@ -46,7 +46,10 @@ func OpenAPI(actions []Action, version string) M {
 	for _, p := range []string{"/runs/{id}", "/runs/by-request/{requestId}"} {
 		add("get", p, nil, M{"$ref": "#/components/schemas/Run"})
 	}
-	cred := Object(map[string]Schema{"action": Str, "target": Str, "secret": Str}, "action", "target", "secret")
+	cred := Object(map[string]Schema{
+		"action": Str, "target": Str, "secret": Str,
+		"kind": pattern(`^(text|password|license_key|json)?$`),
+	}, "action", "target", "secret")
 	add("post", "/credentials", cred, Object(map[string]Schema{"ref": Str}, "ref"))
 	binary := M{"type": "string", "format": "binary"}
 	upload := add("post", "/artifacts", nil, obj)
@@ -83,6 +86,9 @@ func OpenAPI(actions []Action, version string) M {
 		}
 		op := add("post", path, Object(map[string]Schema{"input": a.Input, "plan": Str}, required...), a.Output)
 		op["x-action"] = a
+		op["operationId"] = strings.ReplaceAll(a.ID, ".", "_")
+		op["summary"] = a.SummaryOrTitle()
+		op["x-mcp"] = a.MCPHints()
 		op["x-unraid-backend"] = cmp.Or(a.Backend, "local")
 		if len(a.Requires) > 0 {
 			op["x-unraid-requires"] = a.Requires

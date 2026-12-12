@@ -151,11 +151,25 @@ func (v *vault) take(ref, owner, action, target string, now time.Time) (string, 
 	return c.secret, true
 }
 func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Secret, Action, Target string }
+	var in struct {
+		Kind   string `json:"kind"`
+		Secret string `json:"secret"`
+		Action string `json:"action"`
+		Target string `json:"target"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
 	if in.Secret == "" {
+		invalid(w)
+		return
+	}
+	// The kind documents what the caller is storing so the server and the
+	// consuming action can validate it before use. Empty keeps the historical
+	// behaviour for one release.
+	switch in.Kind {
+	case "", "text", "password", "license_key", "json":
+	default:
 		invalid(w)
 		return
 	}

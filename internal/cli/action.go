@@ -25,6 +25,7 @@ func (c client) action(args []string) ([]byte, error) {
 	raw := f.String("input", "{}", "JSON or @file")
 	inputFile := f.String("input-file", "", "JSON input file")
 	apply := f.Bool("apply", false, "confirm mutation")
+	dryRun := f.Bool("dry-run", false, "create the plan and stop before applying")
 	requestID := f.String("request-id", "", "reuse a mutation request UUID")
 	plan := f.String("plan", "", "preflight plan ID")
 	if f.Parse(args[2:]) != nil || f.NArg() != 0 {
@@ -83,7 +84,10 @@ func (c client) action(args []string) ([]byte, error) {
 	if _, e := a.Targets(in); e != nil {
 		return nil, usage("input does not match action schema")
 	}
-	planning := args[0] == "plan"
+	planning := args[0] == "plan" || *dryRun
+	if *dryRun && a.Effect == "read" {
+		return nil, usage("--dry-run applies to mutations only")
+	}
 	if !planning && a.Effect != "read" && !*apply {
 		return nil, usage("mutation requires --apply; nothing submitted")
 	}
