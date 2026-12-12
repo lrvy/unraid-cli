@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -28,7 +29,7 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "TLS certificate path (requires --tls-key)")
 	tlsKey := flag.String("tls-key", "", "TLS private key path (requires --tls-cert)")
 	var approved []string
-	flag.Func("approved-plugin", "approved absolute local .plg file (repeatable; none by default)", func(p string) error { approved = append(approved, p); return nil })
+	flag.Func("approved-plugin", "approved absolute PLG, DockerMan template XML, or language XML/ZIP (repeat per file)", func(p string) error { approved = append(approved, p); return nil })
 	flag.Parse()
 	if *v || flag.Arg(0) == "version" {
 		fmt.Println(version)
@@ -38,6 +39,62 @@ func main() {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if e := enc.Encode(catalog.OpenAPI(catalog.Actions, version)); e != nil {
+			log.Fatal(e)
+		}
+		return
+	}
+	if flag.Arg(0) == "interface-rules-restore" {
+		if flag.NArg() != 1 || *mode == "fake" {
+			log.Fatal("invalid local interface rule recovery request")
+		}
+		ref, err := (adapters.NativeNetwork{}).RecoverInterfaceRules()
+		if err != nil {
+			log.Fatal("interface rule recovery failed: ", err)
+		}
+		if err = json.NewEncoder(os.Stdout).Encode(ref); err != nil {
+			log.Fatal("unable to write recovery receipt")
+		}
+		return
+	}
+	if flag.Arg(0) == "route-restore" {
+		if flag.NArg() != 2 || *mode == "fake" {
+			log.Fatal("invalid local route recovery request")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		ref, err := (adapters.NativeNetwork{}).RecoverDefaultRoute(ctx, flag.Arg(1))
+		if err != nil {
+			log.Fatal("route recovery failed; inspect the route table at the console")
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(ref); err != nil {
+			log.Fatal("unable to write recovery receipt")
+		}
+		return
+	}
+	if flag.Arg(0) == "management-watch" {
+		if flag.NArg() != 2 || *mode == "fake" {
+			log.Fatal("invalid local management watchdog request")
+		}
+		if err := (adapters.NativeNetwork{}).WatchManagement(context.Background(), flag.Arg(1)); err != nil {
+			log.Fatal("management watchdog failed; inspect console recovery state")
+		}
+		return
+	}
+	if flag.Arg(0) == "service-config" || flag.Arg(0) == "webui" {
+		if flag.NArg() != 1 {
+			log.Fatal("unexpected local administration arguments")
+		}
+		if err := localAdmin(flag.Arg(0), os.Stdin, os.Stdout); err != nil {
+			if flag.Arg(0) == "webui" {
+				_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"error": err.Error()})
+				os.Exit(1)
+			}
+			log.Fatal(err)
+		}
+		return
+	}
+	if flag.Arg(0) == "policy" {
+		if e := policyCommand(*dir, flag.Args()[1:], os.Stdout); e != nil {
 			log.Fatal(e)
 		}
 		return
@@ -63,6 +120,12 @@ func serve(dir, mode, listen, cert, key string, approved []string) error {
 		if e != nil {
 			return errors.New("invalid approved plugin file")
 		}
+		if err := (adapters.NativeNetwork{}).RecoverManagementBoot(context.Background()); err != nil {
+			return errors.New("cannot recover the previous management change; inspect console recovery state")
+		}
+		recovery, stopRecovery := context.WithCancel(context.Background())
+		defer stopRecovery()
+		adapters.ResumeQueuedSearches(recovery)
 		a = adapters.NewNative(plugins)
 	case "fake":
 		a, _ = adapters.NewFake()

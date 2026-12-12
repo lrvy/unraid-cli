@@ -90,8 +90,11 @@ func readKey(path string) (string, bool) {
 	s := strings.TrimSpace(string(p))
 	return s, err == nil && len(p) <= 4096 && s != ""
 }
-func (*GraphQLBackend) Name() string            { return "graphql" }
-func (*GraphQLBackend) Supports(id string) bool { _, ok := operations[id]; return ok }
+func (*GraphQLBackend) Name() string { return "graphql" }
+func (*GraphQLBackend) Supports(id string) bool {
+	_, ok := operations[id]
+	return ok || IdentityAction(id)
+}
 func (g *GraphQLBackend) Version(ctx context.Context) string {
 	return g.Probe(ctx).Version
 }
@@ -117,8 +120,13 @@ func (g *GraphQLBackend) Probe(ctx context.Context) capabilities.Fact {
 func (g *GraphQLBackend) Info(ctx context.Context) (adapters.HostInfo, error) {
 	var data struct {
 		Info struct {
-			Time time.Time `json:"time"`
-			OS   struct {
+			Time     time.Time `json:"time"`
+			Versions struct {
+				Core struct {
+					Unraid string `json:"unraid"`
+				} `json:"core"`
+			} `json:"versions"`
+			OS struct {
 				Hostname string    `json:"hostname"`
 				Uptime   time.Time `json:"uptime"`
 			} `json:"os"`
@@ -131,9 +139,13 @@ func (g *GraphQLBackend) Info(ctx context.Context) (adapters.HostInfo, error) {
 	if i.OS.Hostname == "" || i.OS.Uptime.IsZero() || i.Time.Before(i.OS.Uptime) {
 		return adapters.HostInfo{}, unavailable
 	}
-	return adapters.HostInfo{Hostname: i.OS.Hostname, Uptime: int64(i.Time.Sub(i.OS.Uptime) / time.Second)}, nil
+	return adapters.HostInfo{UnraidVersion: i.Versions.Core.Unraid, Hostname: i.OS.Hostname, Uptime: int64(i.Time.Sub(i.OS.Uptime) / time.Second)}, nil
 }
 func (g *GraphQLBackend) query(ctx context.Context, document string, data any) (int, error) {
+	return g.queryVariables(ctx, document, nil, data)
+}
+
+func (g *GraphQLBackend) queryVariables(ctx context.Context, document string, variables map[string]any, data any) (int, error) {
 	u, e := url.Parse(g.endpoint)
 	if e != nil || !g.credentialOK || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return 0, unavailable
@@ -141,7 +153,13 @@ func (g *GraphQLBackend) query(ctx context.Context, document string, data any) (
 	if g.key != "" && u.Scheme == "http" && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
 		return 0, unavailable
 	}
-	body, _ := json.Marshal(map[string]string{"query": document})
+	body, e := json.Marshal(struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables,omitempty"`
+	}{document, variables})
+	if e != nil {
+		return 0, unavailable
+	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if e != nil {
 		return 0, unavailable

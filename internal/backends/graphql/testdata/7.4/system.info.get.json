@@ -1,1 +1,1 @@
-{"data":{"info":{"time":"2025-10-01T12:02:03.999Z","os":{"hostname":"fixture-host","uptime":"2025-10-01T12:00:00.100Z"}}}}
+{"data":{"info":{"time":"2025-10-01T12:02:03.999Z","os":{"hostname":"fixture-host","uptime":"2025-10-01T12:00:00.100Z"},"versions":{"core":{"unraid":"7.4.1"}}}}}

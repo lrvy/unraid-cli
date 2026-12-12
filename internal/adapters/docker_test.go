@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -54,5 +55,33 @@ func TestDockerUnixTransport(t *testing.T) { // Keep the path below Linux's sock
 	ts.Close()
 	if e != nil || after.Version == before.Version || after.ID != id || after.State != "exited" || strings.Join(calls, ",") != "inspect,stop,inspect" {
 		t.Fatal("expected native version and state evidence")
+	}
+}
+
+func TestDockerLogFramingAndBound(t *testing.T) {
+	frame := func(stream byte, s string) string {
+		header := [8]byte{stream}
+		binary.BigEndian.PutUint32(header[4:], uint32(len(s)))
+		return string(header[:]) + s
+	}
+	for _, tc := range []struct {
+		name               string
+		wire               string
+		tty                bool
+		out, stderr        string
+		truncated, invalid bool
+	}{
+		{name: "TTY", wire: "a\nb\nc", tty: true, out: "a\nb\n", truncated: true},
+		{name: "multiplex", wire: frame(1, "ok") + frame(2, "err"), out: "ok", stderr: "er", truncated: true},
+		{name: "exact", wire: frame(2, "1234"), stderr: "1234"},
+		{name: "bad frame", wire: frame(3, "bad"), invalid: true},
+		{name: "short frame", wire: frame(1, "abcd")[:10], invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := readDockerLogs(strings.NewReader(tc.wire), tc.tty, 4)
+			if (err != nil) != tc.invalid || got.Stdout != tc.out || got.Stderr != tc.stderr || got.Truncated != tc.truncated {
+				t.Fatalf("%+v, err=%v", got, err)
+			}
+		})
 	}
 }

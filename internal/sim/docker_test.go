@@ -30,17 +30,34 @@ func TestEngineLifecycle(t *testing.T) {
 	if err := d.Change(ctx, id, "start"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.State(id); got != "running" || e.Calls("start") != 1 || e.Calls("inspect") != 2 {
+	// Starting inspects the exact target again for DockerMan's host-network helper.
+	if got := e.State(id); got != "running" || e.Calls("start") != 1 || e.Calls("inspect") != 3 {
 		t.Fatalf("after start: state=%s start=%d inspect=%d", got, e.Calls("start"), e.Calls("inspect"))
 	}
 	after := inspect()
-	if after.State != "running" || after.Started == before.Started || after.Version == before.Version || e.Calls("inspect") != 3 {
+	if after.State != "running" || after.Started == before.Started || after.Version == before.Version || e.Calls("inspect") != 4 {
 		t.Fatalf("after inspection: %+v, inspect=%d", after, e.Calls("inspect"))
 	}
-	if _, err := d.Inspect(ctx, "missing"); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := d.Inspect(ctx, strings.Repeat("d", 64)); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("missing container: got %v, want 404", err)
 	}
+	if err := d.Change(ctx, id, "pause"); err != nil {
+		t.Fatal(err)
+	}
+	paused := inspect()
+	if paused.State != "paused" || paused.Started != after.Started || paused.Version == after.Version {
+		t.Fatalf("pause inspection: %+v", paused)
+	}
 	if err := d.Change(ctx, id, "pause"); err == nil {
+		t.Fatal("pausing an already paused container succeeded")
+	}
+	if err := d.Change(ctx, id, "unpause"); err != nil {
+		t.Fatal(err)
+	}
+	if running := inspect(); running.State != "running" || running.Started != after.Started {
+		t.Fatalf("unpause inspection: %+v", running)
+	}
+	if err := d.Change(ctx, id, "kill"); err == nil {
 		t.Fatal("unsupported operation succeeded")
 	}
 	if err := d.Change(ctx, id, "stop"); err != nil {

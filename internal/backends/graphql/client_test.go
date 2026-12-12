@@ -54,7 +54,7 @@ func TestVerifiedDocuments(t *testing.T) {
 		t.Fatal("invalid probe")
 	}
 	i, e := g.Info(t.Context())
-	if e != nil || i.Hostname != "fixture-host" || i.Uptime != 123 {
+	if e != nil || i.Hostname != "fixture-host" || i.Uptime != 123 || i.UnraidVersion != "7.4.1" {
 		t.Fatal("invalid host translation")
 	}
 }

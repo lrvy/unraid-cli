@@ -1,9 +1,7 @@
 package server
 
 import (
-	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/config"
-	"github.com/lrvy/unraid-cli/internal/policy"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +11,7 @@ func TestA1Access(t *testing.T) {
 	f := setup(t)
 	for _, token := range []string{"", "invalid"} {
 		check(t, f.req("GET", "/info", token, "", nil), 401)
+		check(t, f.req("POST", life+"actions/stop", token, "key", M{"input": M{"target": first}}), 401)
 	}
 	check(t, f.req("GET", "/domains", f.reader, "", nil), 200)
 	check(t, f.req("POST", life+"actions/stop", f.reader, "key", M{"input": M{"target": first}}), 403)
@@ -33,19 +32,27 @@ func TestA1Access(t *testing.T) {
 	}
 }
 func TestA2GlobalCeiling(t *testing.T) {
-	f := setup(t)
+	f := setupDomains(t)
+	f.s.Docker = f.docker
 	f.state.Domains = map[string]string{"docker": config.RW, "storage": config.RO}
 	f.state.Mode = config.RO
 	f.save()
 	input := M{"target": first}
+	storagePlans, storageAction := paths("storage.array.start")
+	readOnly := check(t, f.req("GET", "/openapi.json", f.admin, "", nil), 200)["paths"].(M)
+	if readOnly[life+"actions/stop"] != nil || readOnly[storageAction] != nil || readOnly["/workflows/docker.inspect/actions/get"] == nil {
+		t.Fatal("global read-only mode not reflected in discovery")
+	}
 	check(t, f.call("stop", "unneeded", "key", input), 403)
 	if f.docker.Inspections+len(f.docker.Calls) != 0 {
 		t.Fatal("denied dispatch")
 	}
 	f.state.Mode = config.RW
-	f.save() // Storage has no M1 adapter: verify its authorization at the policy boundary.
-	if (policy.Policy{State: f.state}).Allowed(f.state.Tokens[0], catalog.Action{ID: "storage.array.start", Effect: "write"}, "array") {
-		t.Fatal("storage override ignored")
+	f.save()
+	check(t, f.req("POST", storagePlans, f.admin, "", M{"action": "start", "input": M{}}), 403)
+	check(t, f.req("POST", storageAction, f.admin, "storage", M{"input": M{}}), 403)
+	if len(f.model.Calls) != 0 {
+		t.Fatal("storage read-only override reached native storage")
 	}
 	for _, tc := range []struct {
 		token string
@@ -53,7 +60,7 @@ func TestA2GlobalCeiling(t *testing.T) {
 	}{{f.reader, false}, {f.admin, true}} {
 		doc := check(t, f.req("GET", "/openapi.json", tc.token, "", nil), 200)
 		_, ok := doc["paths"].(M)[life+"actions/stop"]
-		if ok != tc.want {
+		if ok != tc.want || doc["paths"].(M)[storageAction] != nil {
 			t.Fatal("unfiltered OpenAPI")
 		}
 	}

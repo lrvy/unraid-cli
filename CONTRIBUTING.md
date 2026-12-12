@@ -34,6 +34,10 @@ make package-test
 checks the 7.4.0 rejection and 7.4.1 acceptance, reinstalls over an edited
 configuration, removes the package, and validates the XML manifests.
 
+For the native plugin lifecycle, authentication and token-filtered OpenAPI checks, follow the [installed guest instructions](tests/e2e/plugin/README.md).
+
+For native Docker Engine tests, follow the [isolated 7.4.1 Docker test instructions](tests/e2e/docker/README.md). The runner builds the CLI and Agent from the current checkout and boots a disposable guest from a verified release archive.
+
 ## Pull requests
 
 Before opening a PR:

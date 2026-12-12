@@ -46,7 +46,10 @@ func OpenAPI(actions []Action, version string) M {
 	for _, p := range []string{"/runs/{id}", "/runs/by-request/{requestId}"} {
 		add("get", p, nil, M{"$ref": "#/components/schemas/Run"})
 	}
-	cred := Object(map[string]Schema{"action": Str, "target": Str, "secret": Str}, "action", "target", "secret")
+	cred := Object(map[string]Schema{
+		"action": Str, "target": Str, "secret": Str,
+		"kind": pattern(`^(text|password|license_key|json)?$`),
+	}, "action", "target", "secret")
 	add("post", "/credentials", cred, Object(map[string]Schema{"ref": Str}, "ref"))
 	binary := M{"type": "string", "format": "binary"}
 	upload := add("post", "/artifacts", nil, obj)
@@ -59,19 +62,33 @@ func OpenAPI(actions []Action, version string) M {
 	}}
 	download := add("get", "/artifacts/{id}", nil, obj)
 	download["responses"].(M)["200"] = response("Artifact bytes", M{"application/octet-stream": media(binary)})
+	planSchemas := make(map[string][]M)
 	for _, a := range actions {
+		if a.ID == "identity.apikeys.create" {
+			add("post", "/issued-keys/{ref}/claim", Object(map[string]Schema{"target": Str}, "target"), Object(map[string]Schema{"key": Str}, "key"))
+		}
 		p := "/workflows/" + a.Workflow()
 		add("get", p, nil, obj)
+		verb := strings.TrimPrefix(a.ID, a.Workflow()+".")
 		if a.Preflight {
-			add("post", p+"/plans", Object(map[string]Schema{"action": Str, "input": a.Input}, "action", "input"), obj)
+			planSchemas[p] = append(planSchemas[p], M{
+				"type": "object", "required": []string{"action", "input"}, "additionalProperties": false,
+				"properties": M{
+					"action": M{"type": "string", "enum": []string{verb, a.ID}},
+					"input":  a.Input,
+				},
+			})
 		}
-		path := p + "/actions/" + strings.TrimPrefix(a.ID, a.Workflow()+".")
+		path := p + "/actions/" + verb
 		required := []string{"input"}
 		if a.Preflight {
 			required = append(required, "plan")
 		}
 		op := add("post", path, Object(map[string]Schema{"input": a.Input, "plan": Str}, required...), a.Output)
 		op["x-action"] = a
+		op["operationId"] = strings.ReplaceAll(a.ID, ".", "_")
+		op["summary"] = a.SummaryOrTitle()
+		op["x-mcp"] = a.MCPHints()
 		op["x-unraid-backend"] = cmp.Or(a.Backend, "local")
 		if len(a.Requires) > 0 {
 			op["x-unraid-requires"] = a.Requires
@@ -79,6 +96,9 @@ func OpenAPI(actions []Action, version string) M {
 		if a.Effect != "read" {
 			op["parameters"] = []M{parameter("Idempotency-Key", "header", true)}
 		}
+	}
+	for path, variants := range planSchemas {
+		add("post", path+"/plans", M{"oneOf": variants}, obj)
 	}
 	return M{
 		"openapi": "3.0.3", "info": M{"title": "Unraid Agent", "version": version},

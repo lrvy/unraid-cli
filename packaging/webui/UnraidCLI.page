@@ -1,0 +1,41 @@
+Menu="NetworkServices"
+Title="Unraid CLI"
+Icon="icon-terminal"
+---
+<?php $unraidCliCSRF = $var['csrf_token'] ?? ''; ?>
+<div id="unraid-cli-settings" data-proof="<?=htmlspecialchars($unraidCliCSRF, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')?>">
+  <p id="uc-status" role="status">Loading agent settings…</p>
+  <fieldset><legend>Management endpoint</legend>
+    <form id="uc-endpoint">
+      <p><label>Agent service <select name="service"><option value="enable">Enabled</option><option value="disable">Disabled</option></select></label></p>
+      <p><label>Listen address <input name="listen" required placeholder="127.0.0.1:9443"></label></p>
+      <p><label>TLS certificate file <input name="tls_cert" placeholder="Absolute path"></label></p>
+      <p><label>TLS private key file <input name="tls_key" placeholder="Absolute path"></label></p>
+      <p><label>Official API key file <input name="graphql_key_file" placeholder="Optional private file path"></label></p>
+      <p>External listeners require TLS. Saving changed settings restarts the agent.</p>
+      <button type="submit" disabled>Apply endpoint</button>
+    </form>
+  </fieldset>
+  <fieldset><legend>Access policy</legend>
+    <form id="uc-policy">
+      <p><label>Global access <select name="global"><option value="read_only">Read only</option><option value="read_write">Read and write</option></select></label></p>
+      <div id="uc-domains"></div>
+      <button type="submit" disabled>Apply policy</button>
+    </form>
+  </fieldset>
+  <fieldset><legend>Access tokens</legend>
+    <div id="uc-tokens"></div>
+    <form id="uc-issue">
+      <p><label>Label <input name="label" maxlength="128"></label></p>
+      <p><label>Allowed actions <select name="actions" multiple size="8" required></select></label></p>
+      <p><label>Allowed targets <textarea name="targets" rows="2" placeholder="One resource key per line"></textarea></label></p>
+      <p>Leave targets empty to allow the selected actions on every target covered by your policy.</p>
+      <button type="submit" disabled>Issue token</button>
+    </form>
+    <div id="uc-issued" hidden>
+      <p>Copy this token now. Closing this result clears it from the page.</p>
+      <code id="uc-secret"></code> <button type="button" id="uc-dismiss">Close</button>
+    </div>
+  </fieldset>
+</div>
+<script src="/plugins/unraid-cli/settings.js"></script>

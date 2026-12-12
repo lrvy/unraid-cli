@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 
 	"github.com/lrvy/unraid-cli/internal/adapters"
@@ -27,8 +29,14 @@ func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	s.dispatch.Lock()
-	defer s.dispatch.Unlock()
+	// The run lease serializes retries, and VirtIO also holds a per-image
+	// lease. Keep the gateway available for transfer status and cancellation.
+	workflow := r.PathValue("wf")
+	concurrentDownload := r.PathValue("action") == "download" && (workflow == "storage.flash.backup" || workflow == "vm.virtio")
+	if !concurrentDownload {
+		s.dispatch.Lock()
+		defer s.dispatch.Unlock()
+	}
 	r, ok := s.authenticate(w, r)
 	if !ok {
 		return
@@ -57,16 +65,31 @@ func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	if !permitted(sub, a, targets) {
+	if !permitted(sub, a, targets) || !permittedShareQueueOperation(sub, a, body.Input) {
 		denied(w)
 		return
 	}
+	if a.ID == "hardware.cpu.pinning.update" && body.Input["recreate"] == true {
+		a.Requires = []string{"docker_socket", "/boot/config/plugins"}
+	}
+	if a.Domain() == "network" {
+		ctx := adapters.WithNetworkPeer(r.Context(), r.RemoteAddr)
+		if local, ok := ctx.Value(http.LocalAddrContextKey).(net.Addr); ok {
+			ctx = adapters.WithRouteConnection(ctx, r.RemoteAddr, local.String())
+		}
+		r = r.WithContext(ctx)
+	}
+	if planning && !networkRoutePeerAllowed(a.ID, body.Input, r.RemoteAddr) {
+		fail(w, 409, "management_route", "route includes the active client connection")
+		return
+	}
+
 	var argv []string
-	if a.Effect == "exec" {
+	if a.ID == "system.exec.host" || a.ID == "docker.container.exec" {
 		for _, v := range body.Input["argv"].([]any) {
 			argv = append(argv, v.(string))
 		}
-		if !pol.Command(argv) {
+		if !pol.Command(a.ID, targets[0], argv) {
 			denied(w)
 			return
 		}
@@ -88,6 +111,7 @@ type operation struct {
 	sub           auth.Subject
 	input         M
 	hash          string
+	versions      map[string]string
 	targets, argv []string
 }
 
@@ -100,6 +124,8 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 	}
 
 	switch a.ID {
+	case adapters.FlashBackupDownload:
+		s.readFlash(w, r, op)
 	case "docker.inspect.get":
 		c, e := s.Docker.Inspect(r.Context(), t)
 		if e != nil || c.ID != t {
@@ -107,6 +133,13 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 			return
 		}
 		actionReply(w, a, c)
+	case "docker.container.logs.get", "docker.container.stats.get", "docker.container.size.get":
+		v, e := s.readContainer(r.Context(), op)
+		if e != nil {
+			fail(w, 502, "backend", "cannot read container")
+			return
+		}
+		actionReply(w, a, v)
 	case "system.info.get":
 		source, ok := backend.(interface {
 			Info(context.Context) (adapters.HostInfo, error)
@@ -159,14 +192,30 @@ func (s *Server) createPlan(w http.ResponseWriter, ctx context.Context, op opera
 	}
 	p := s.plans.New(op.sub.ID, op.a.ID, op.hash, op.targets, op.sub.State, s.Now().Add(s.TTL))
 	p.Binding = binding
+	op.versions = p.Versions
 	for _, t := range op.targets {
 		v, e := s.version(ctx, op, t, nil)
+		if errors.Is(e, errDockerProviderScope) {
+			denied(w)
+			return
+		}
+		if errors.Is(e, errDockerState) {
+			fail(w, 409, "invalid_state", e.Error())
+			return
+		}
 		if e != nil || v == "" {
-			fail(w, 502, "backend", "cannot inspect target")
+			// Keep the adapter's own diagnosis: a bare "cannot inspect target"
+			// cannot distinguish a missing dependency from a state mismatch.
+			msg := "cannot inspect target"
+			if e != nil && !errors.Is(e, adapters.ErrNotApplied) {
+				msg += ": " + e.Error()
+			}
+			fail(w, 502, "backend", msg)
 			return
 		}
 		p.Versions[t] = v
 	}
+	p.Expires = s.Now().Add(s.TTL)
 	if s.plans.Save(p) != nil {
 		internal(w)
 		return

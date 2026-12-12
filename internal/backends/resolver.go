@@ -74,7 +74,7 @@ func (r *Resolver) Resolve(a catalog.Action, s capabilities.Snapshot) (Backend, 
 	case "", "local":
 	case "graphql", "auto":
 		f, observed := s.Keys["graphql"]
-		registered := r.graph != nil && r.graph.Supports(a.ID) && a.Effect == "read"
+		registered := r.graph != nil && r.graph.Supports(a.ID) && (a.Effect == "read" || (a.Backend == "graphql" && graphql.IdentityAction(a.ID)))
 		if registered && f.Available && graphql.SupportedVersion(f.Version) {
 			return r.graph, nil
 		}

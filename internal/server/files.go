@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"github.com/lrvy/unraid-cli/internal/artifacts"
 	"github.com/lrvy/unraid-cli/internal/auth"
 	"github.com/lrvy/unraid-cli/internal/catalog"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +79,10 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	m, e := s.artifacts.Get(r.PathValue("id"))
+	if errors.Is(e, os.ErrNotExist) {
+		s.serveFlashBytes(w, r)
+		return
+	}
 	if e != nil {
 		lookupError(w, e)
 		return
@@ -98,6 +104,12 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
+	st, e := f.Stat()
+	if e != nil || !st.Mode().IsRegular() {
+		internal(w)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": m.Filename}))
 	_, _ = io.Copy(w, f)
@@ -139,11 +151,25 @@ func (v *vault) take(ref, owner, action, target string, now time.Time) (string, 
 	return c.secret, true
 }
 func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Secret, Action, Target string }
+	var in struct {
+		Kind   string `json:"kind"`
+		Secret string `json:"secret"`
+		Action string `json:"action"`
+		Target string `json:"target"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
 	if in.Secret == "" {
+		invalid(w)
+		return
+	}
+	// The kind documents what the caller is storing so the server and the
+	// consuming action can validate it before use. Empty keeps the historical
+	// behaviour for one release.
+	switch in.Kind {
+	case "", "text", "password", "license_key", "json":
+	default:
 		invalid(w)
 		return
 	}

@@ -14,6 +14,9 @@ type FakeDocker struct {
 	Errors      map[string]error
 	Calls       []string
 	Inspections int
+	LogData     map[string]string
+	StatsData   map[string]ContainerStats
+	SizeData    map[string]ContainerSize
 }
 
 func (f *FakeDocker) Inspect(_ context.Context, id string) (Container, error) {
@@ -22,7 +25,7 @@ func (f *FakeDocker) Inspect(_ context.Context, id string) (Container, error) {
 	f.Inspections++
 	s, ok := f.States[id]
 	if !ok {
-		return Container{}, errors.New("not found")
+		return Container{}, ErrContainerNotFound
 	}
 	return s, nil
 }
@@ -33,13 +36,34 @@ func (f *FakeDocker) Change(_ context.Context, id, op string) error {
 	if e := f.Errors[id]; e != nil {
 		return e
 	}
-	s := f.States[id]
+	s, ok := f.States[id]
+	if !ok {
+		return errors.New("container not found")
+	}
 	s.Version = disk.ID()
-	if op == "stop" {
+	switch op {
+	case "remove":
+		if s.State != "exited" && s.State != "created" {
+			return errors.New("container must be stopped")
+		}
+		delete(f.States, id)
+		return nil
+	case "stop":
 		s.State = "exited"
-	} else {
+	case "start", "restart":
+		s.State, s.Started = "running", s.Version
+	case "pause":
+		if s.State != "running" {
+			return errors.New("container is not running")
+		}
+		s.State = "paused"
+	case "unpause":
+		if s.State != "paused" {
+			return errors.New("container is not paused")
+		}
 		s.State = "running"
-		s.Started = s.Version
+	default:
+		return errors.New("unsupported engine operation")
 	}
 	f.States[id] = s
 	return nil

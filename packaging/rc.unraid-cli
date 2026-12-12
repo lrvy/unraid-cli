@@ -1,70 +1,147 @@
 #!/bin/bash
-# unraid-cli service control. Called by the plugin install script and by Unraid
-# at boot. Keep this file self-contained: it is installed under /etc/rc.d.
+# Unraid service management. Settings are supplied by the local administrator.
 set -u
+umask 077
 
-CFG=/boot/config/plugins/unraid-cli/unraid-cli.cfg
 DAEMON=/usr/local/sbin/unraid-agent
 PIDFILE=/var/run/unraid-cli.pid
+INSTANCE=/var/run/unraid-cli.instance
 LOGFILE=/var/log/unraid-cli.log
+# Read validated literal values from the agent. Never execute the config file.
+case "${1:-}" in
+    start|restart|array-stop)
+        mapfile -t settings < <("$DAEMON" service-config)
+        [[ ${#settings[@]} == 6 ]] || { echo "Invalid service configuration" >&2; exit 1; }
+        SERVICE=${settings[0]}
+        STATE_DIR=${settings[1]}
+        LISTEN=${settings[2]}
+        TLS_CERT=${settings[3]}
+        TLS_KEY=${settings[4]}
+        unset UNRAID_GRAPHQL_API_KEY UNRAID_GRAPHQL_API_KEY_FILE
+        if [[ -n "${settings[5]}" ]]; then export UNRAID_GRAPHQL_API_KEY_FILE="${settings[5]}"; fi
+        ;;
+esac
 
-if [ -r "$CFG" ]; then
-	# shellcheck disable=SC1090
-	. "$CFG"
-fi
+# Serialize install, boot events and administrator commands. The child closes
+# this descriptor before it starts, so the service never holds the lock.
+exec 9>/var/run/unraid-cli.lock || exit 1
+flock -x 9 || exit 1
 
-STATE_DIR=${STATE_DIR:-/mnt/user/appdata/unraid-cli/state}
-LISTEN=${LISTEN:-127.0.0.1:9443}
-TLS_CERT=${TLS_CERT:-}
-TLS_KEY=${TLS_KEY:-}
-SERVICE=${SERVICE:-enable}
+process_start() {
+    local statline
+    IFS= read -r statline <"/proc/$1/stat" || return 1
+    local -a fields
+    read -ra fields <<<"${statline##*) }"
+    [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "${fields[19]}"
+}
+
+running() {
+    local exe generation
+    if [[ -f $INSTANCE ]]; then
+        read -r pid generation <"$INSTANCE" || return 1
+        [[ $pid =~ ^[1-9][0-9]*$ && $generation =~ ^[0-9]+$ ]] || return 1
+        [[ $(process_start "$pid" 2>/dev/null) == "$generation" ]] || return 1
+    else
+        # Older revisions wrote only the PID. Check that it still refers to
+        # the configured service or an instance writing the service log.
+        [[ -r $PIDFILE ]] && read -r pid <"$PIDFILE" || return 1
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || return 1
+        if ! [[ /proc/$pid/fd/1 -ef $LOGFILE && /proc/$pid/fd/2 -ef $LOGFILE ]]; then
+            local -a argv cfg
+            { mapfile -d '' -t argv <"/proc/$pid/cmdline"; } 2>/dev/null || return 1
+            mapfile -t cfg < <("$DAEMON" service-config)
+            [[ ${#cfg[@]} == 6 && ${argv[1]:-} == --state-dir && ${argv[2]:-} == "${cfg[1]}" &&
+                ${argv[3]:-} == --listen && ${argv[4]:-} == "${cfg[2]}" ]] || return 1
+        fi
+    fi
+    exe=$(readlink "/proc/$pid/exe") || return 1
+    [[ "$exe" == "$DAEMON" || "$exe" == "$DAEMON (deleted)" ]]
+}
+
+listening() {
+    local inode link
+    for link in /proc/"$pid"/fd/*; do
+        inode=$(readlink "$link") || continue
+        [[ "$inode" =~ ^socket:\[([0-9]+)\]$ ]] || continue
+        awk -v inode="${BASH_REMATCH[1]}" '$4=="0A" && $10==inode {found=1} END {exit !found}' /proc/net/tcp /proc/net/tcp6 && return 0
+    done
+    return 1
+}
 
 start() {
-	if [ "$SERVICE" = "disable" ]; then
-		echo "unraid-cli is disabled in $CFG"
-		return 0
-	fi
-	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-		return 0
-	fi
-	mkdir -p "$STATE_DIR" || return 1
-	chmod 0700 "$STATE_DIR" || return 1
-	# Initialize the state file once; token init is idempotent for an existing
-	# state directory.
-	"$DAEMON" --state-dir "$STATE_DIR" token init >/dev/null 2>&1 || return 1
-	args=(--state-dir "$STATE_DIR" --listen "$LISTEN")
-	if [ -n "$TLS_CERT" ] || [ -n "$TLS_KEY" ]; then
-		args+=(--tls-cert "$TLS_CERT" --tls-key "$TLS_KEY")
-	fi
-	start-stop-daemon --start --quiet --background --make-pidfile \
-		--pidfile "$PIDFILE" --exec "$DAEMON" -- "${args[@]}" >>"$LOGFILE" 2>&1
-	if [ $? -ne 0 ]; then
-		echo "failed to start unraid-cli; see $LOGFILE" >&2
-		return 1
-	fi
-	return 0
+    [ "$SERVICE" != disable ] || return 0
+    if running; then
+        listening && return 0
+        echo "Agent process exists but is not listening" >&2
+        return 1
+    fi
+    case "$STATE_DIR" in
+        /mnt/user|/mnt/user/*)
+            if ! mountpoint -q /mnt/user; then
+                echo "Waiting for user shares to mount"
+                return 0
+            fi ;;
+    esac
+    mkdir -p "$STATE_DIR" && chmod 0700 "$STATE_DIR" || return 1
+    "$DAEMON" --state-dir "$STATE_DIR" token init >>"$LOGFILE" 2>&1 || return 1
+    local -a args=(--state-dir "$STATE_DIR" --listen "$LISTEN")
+    if [[ -n "$TLS_CERT" || -n "$TLS_KEY" ]]; then
+        args+=(--tls-cert "$TLS_CERT" --tls-key "$TLS_KEY")
+    fi
+    # One absolute path per line. Manifests stay pinned to their digest for
+    # the lifetime of this process. Shell metacharacters remain literal.
+    local approvals=/boot/config/plugins/unraid-cli/approved-files path
+    if [[ -f "$approvals" ]]; then
+        while IFS= read -r path || [[ -n "$path" ]]; do
+            [[ -z "$path" || "$path" == \#* ]] && continue
+            args+=(--approved-plugin "$path")
+        done <"$approvals"
+    fi
+    nohup "$DAEMON" "${args[@]}" </dev/null >>"$LOGFILE" 2>&1 9>&- &
+    pid=$!
+    # Keep the conventional numeric PID file for monitoring tools. The start
+    # tick distinguishes this process from a second Agent after PID reuse.
+    local generation
+    if ! generation=$(process_start "$pid") ||
+        ! printf '%s %s\n' "$pid" "$generation" >"$INSTANCE.tmp" ||
+        ! mv -f "$INSTANCE.tmp" "$INSTANCE" ||
+        ! printf '%s\n' "$pid" >"$PIDFILE"; then
+        kill "$pid" 2>/dev/null
+        return 1
+    fi
+    local attempt
+    for ((attempt=0; attempt<50; attempt++)); do
+        if running && listening; then return 0; fi
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    stop || return 1
+    echo "Agent failed to listen; see $LOGFILE" >&2
+    return 1
 }
 
 stop() {
-	if [ -f "$PIDFILE" ]; then
-		start-stop-daemon --stop --quiet --pidfile "$PIDFILE" --retry 10 || true
-		rm -f "$PIDFILE"
-	fi
-}
-
-status() {
-	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-		echo "unraid-cli is running (pid $(cat "$PIDFILE"))"
-		return 0
-	fi
-	echo "unraid-cli is stopped"
-	return 3
+    local attempt
+    if running; then
+        kill -TERM "$pid" || return 1
+        for ((attempt=0; attempt<100; attempt++)); do
+            running || break
+            sleep 0.1
+        done
+        if running; then
+            echo "Agent is still running" >&2
+            return 1
+        fi
+    fi
+    rm -f "$PIDFILE" "$INSTANCE"
 }
 
 case "${1:-}" in
-	start) start ;;
-	stop) stop ;;
-	restart) stop; start ;;
-	status) status ;;
-	*) echo "usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+    start) start ;;
+    stop) stop ;;
+    restart) stop && start ;;
+    status) if running && listening; then echo "Agent is listening (PID $pid)"; else echo "Agent is stopped"; exit 3; fi ;;
+    array-stop) case "$STATE_DIR" in /mnt/user|/mnt/user/*) stop ;; esac ;;
+    *) echo "usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
 esac

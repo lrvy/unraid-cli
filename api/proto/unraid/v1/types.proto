@@ -1,0 +1,147 @@
+syntax = "proto3";
+
+package unraid.v1;
+
+option go_package = "github.com/lrvy/unraid-cli/internal/apipb;apipb";
+
+// ArrayState mirrors the emhttp mdState machine. Unknown keeps forward
+// compatibility with future Unraid releases.
+enum ArrayState {
+  ARRAY_STATE_UNKNOWN = 0;
+  ARRAY_STATE_STARTED = 1;
+  ARRAY_STATE_STOPPED = 2;
+  ARRAY_STATE_NEW_ARRAY = 3;
+  ARRAY_STATE_STARTING = 4;
+  ARRAY_STATE_STOPPING = 5;
+  ARRAY_STATE_ERROR = 6;
+}
+
+// FsState is the filesystem layer state reported beside the array state.
+enum FsState {
+  FS_STATE_UNKNOWN = 0;
+  FS_STATE_STARTED = 1;
+  FS_STATE_STOPPED = 2;
+}
+
+// ShareAccess is the per-user grant a share carries.
+enum ShareAccess {
+  SHARE_ACCESS_UNSPECIFIED = 0;
+  SHARE_ACCESS_READ = 1;
+  SHARE_ACCESS_WRITE = 2;
+  SHARE_ACCESS_NONE = 3;
+}
+
+// CredentialKind tells the agent what the caller is storing so it can validate
+// before the secret is consumed.
+enum CredentialKind {
+  CREDENTIAL_KIND_UNSPECIFIED = 0;
+  CREDENTIAL_KIND_TEXT = 1;
+  CREDENTIAL_KIND_PASSWORD = 2;
+  CREDENTIAL_KIND_LICENSE_KEY = 3;
+  CREDENTIAL_KIND_JSON = 4;
+}
+
+// Disk counters for the array status body.
+message ArrayDisks {
+  int32 present = 1;
+  int32 missing = 2;
+  int32 disabled = 3;
+  int32 invalid = 4;
+}
+
+// ArrayStatus is the typed body of storage.array.status.get.
+message ArrayStatus {
+  string state = 1;          // raw emhttp mdState
+  ArrayState state_enum = 10;
+  string fs_state = 2;       // raw emhttp fsState
+  FsState fs_state_enum = 11;
+  string start_mode = 3;
+  bool started = 4;
+  bool config_valid = 5;
+  bool superblock_clean = 6;
+  bool mover_active = 7;
+  ArrayDisks disks = 8;
+}
+
+// ParityStatus is the typed body of storage.parity.status.
+message ParityStatus {
+  string state = 1;
+  ArrayState state_enum = 10;
+  string action = 2;
+  bool active = 3;
+  int64 position = 4;
+  int64 size = 5;
+  int64 speed = 6;
+  int64 elapsed = 7;
+  int64 errors = 8;
+  int64 corrections = 9;
+}
+
+// SensorReading is one hwmon input.
+message SensorReading {
+  string chip = 1;
+  string sensor = 2;
+  int64 value = 3;
+}
+
+message SensorsBody {
+  repeated SensorReading items = 1;
+  bool available = 2;
+  string reason = 3;
+}
+
+message VmCpu {
+  int64 time_ns = 1;
+  int64 user_ns = 2;
+  int64 system_ns = 3;
+}
+
+message VmBalloon {
+  int64 current_kib = 1;
+  int64 maximum_kib = 2;
+  int64 rss_kib = 3;
+  int64 available_kib = 4;
+  int64 unused_kib = 5;
+}
+
+message VmBlock {
+  int32 index = 1;
+  int64 read_bytes = 2;
+  int64 write_bytes = 3;
+}
+
+message VmUsage {
+  VmCpu cpu = 1;
+  VmBalloon balloon = 2;
+  repeated VmBlock block = 3;
+}
+
+// ShareSummary is one row of shares.list.get.
+message ShareSummary {
+  string name = 1;
+  string comment = 2;
+  string export = 3;
+  string security = 4;
+  string exclusive = 5;
+  string cow = 6;
+  ShareAccess access_hint = 7; // reserved for the per-user view
+}
+
+message ShareList {
+  repeated ShareSummary items = 1;
+}
+
+// ActionMeta is the machine-readable action descriptor a client discovers from
+// the OpenAPI document; the proto form is the IDL of record.
+message ActionMeta {
+  string id = 1;
+  string summary = 2;
+  string domain = 3;
+  string effect = 4; // read | write | exec
+  string target_kind = 5;
+  string backend = 6;
+  bool read_only_hint = 7;
+  bool destructive_hint = 8;
+  bool idempotent_hint = 9;
+  bool open_world_hint = 10;
+}

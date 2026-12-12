@@ -17,9 +17,32 @@ func (p Policy) Allowed(t config.Token, a catalog.Action, target string) bool {
 	}
 	return p.Visible(t, a) && (t.Targets == nil || slices.Contains(t.Targets, target))
 }
-func (p Policy) Command(argv []string) bool {
-	for _, rule := range p.State.Allowlist {
+func (p Policy) Command(action, target string, argv []string) bool {
+	var rules [][]string
+	switch action {
+	case "system.exec.host":
+		if target != "host" {
+			return false
+		}
+		rules = p.State.Allowlist
+	case "docker.container.exec":
+		rules = p.State.ContainerAllowlist[target]
+	default:
+		return false
+	}
+	for _, rule := range rules {
 		if slices.Equal(rule, argv) {
+			return true
+		}
+	}
+	return false
+}
+
+// The catalog advertises in-container execution only if the caller can select
+// a container for which the local administrator actually approved a command.
+func (p Policy) HasContainerCommand(t config.Token, a catalog.Action) bool {
+	for id, rules := range p.State.ContainerAllowlist {
+		if len(rules) != 0 && p.Allowed(t, a, id) {
 			return true
 		}
 	}

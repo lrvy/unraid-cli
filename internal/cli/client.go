@@ -8,9 +8,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/lrvy/unraid-cli/internal/disk"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -18,6 +18,7 @@ import (
 )
 
 type client struct {
+	output string
 	base, token string
 	http        *http.Client
 	out, err    io.Writer
@@ -38,30 +39,54 @@ func (c client) do(method, path string, v any, key string) ([]byte, error) {
 		}
 		body = bytes.NewReader(b)
 	}
+	headers := make(http.Header)
+	if body != nil {
+		headers.Set("Content-Type", "application/json")
+	}
+	if key != "" {
+		headers.Set("Idempotency-Key", key)
+	}
+	return c.request(method, path, headers, body)
+}
+
+func (c client) request(method, path string, headers http.Header, body io.Reader) ([]byte, error) {
+	resp, err := c.openRequest(method, path, headers, body)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(resp.Body)
+}
+
+// The caller owns the response body on success.
+func (c client) openRequest(method, path string, headers http.Header, body io.Reader) (*http.Response, error) {
 	r, e := http.NewRequest(method, c.base+path, body)
 	if e != nil {
 		return nil, usage("invalid server or request path")
 	}
+	r.Header = headers
 	r.Header.Set("Authorization", "Bearer "+c.token)
-	if body != nil {
-		r.Header.Set("Content-Type", "application/json")
-	}
-	if key != "" {
-		r.Header.Set("Idempotency-Key", key)
-	}
 	resp, e := c.http.Do(r)
 	if e != nil {
 		return nil, errors.New("agent connection failed; check URL, TLS and connectivity")
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
+		// Keep the agent's own diagnosis; "HTTP 502" alone is unactionable.
+		msg := fmt.Sprintf("agent returned HTTP %d", resp.StatusCode)
+		if body, e := io.ReadAll(io.LimitReader(resp.Body, 4096)); e == nil {
+			var p struct{ Code, Message string }
+			if json.Unmarshal(body, &p) == nil && p.Message != "" {
+				msg += ": " + p.Message
+			}
+		}
+		resp.Body.Close()
 		code := 3
 		if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 422 {
 			code = 2
 		}
-		return nil, &problem{code, resp.StatusCode, fmt.Sprintf("agent returned HTTP %d", resp.StatusCode)}
+		return nil, &problem{code, resp.StatusCode, msg}
 	}
-	return io.ReadAll(resp.Body)
+	return resp, nil
 }
 func Main(args []string, out, stderr io.Writer, version string) int {
 	fs := flag.NewFlagSet("unraid-cli", flag.ContinueOnError)
@@ -70,6 +95,7 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 	tok := fs.String("token", "", "bearer token")
 	file := fs.String("token-file", "", "read bearer from file")
 	skip := fs.Bool("insecure", false, "skip TLS verification")
+	output := fs.String("output", "json", "output mode: json, jsonl or table")
 	fs.Bool("json", true, "JSON output (default)")
 	v := fs.Bool("version", false, "print version")
 	if fs.Parse(args) != nil {
@@ -99,10 +125,32 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 		fmt.Fprintln(stderr, "invalid agent URL")
 		return 2
 	}
+	if u.Scheme == "http" {
+		addr, _ := netip.ParseAddr(u.Hostname())
+		if !addr.IsLoopback() && !strings.EqualFold(u.Hostname(), "localhost") {
+			fmt.Fprintln(stderr, "TLS required outside loopback")
+			return 2
+		}
+	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: *skip}
 	defer tr.CloseIdleConnections()
-	c := client{strings.TrimRight(*server, "/") + "/api/v2", *tok, &http.Client{Transport: tr, Timeout: 6 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, out, stderr}
+	switch *output {
+	case "json", "jsonl", "table":
+	default:
+		fmt.Fprintln(stderr, "invalid --output mode")
+		return 2
+	}
+	c := client{
+		output: *output,
+		base:   strings.TrimRight(*server, "/") + "/api/v2",
+		token:  *tok,
+		http: &http.Client{Transport: tr, Timeout: 6 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
+		out: out,
+		err: stderr,
+	}
 	e = c.run(fs.Args())
 	if e == nil {
 		return 0
@@ -115,8 +163,9 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 	return 3
 }
 func (c client) run(args []string) error {
-	if len(args) == 0 {
-		return usage("expected info, domains, workflows, workflow describe, plan, call, run lookup or artifact get")
+	if len(args) == 0 || args[0] == "help" {
+		fmt.Fprint(c.out, helpText)
+		return nil
 	}
 	var b []byte
 	var e error
@@ -143,15 +192,23 @@ func (c client) run(args []string) error {
 		if errors.As(e, &p) && p.status == 404 {
 			b, e = c.do("GET", "/runs/by-request/"+id, nil, "")
 		}
+	case "credential":
+		if len(args) > 1 && args[1] == "claim" {
+			b, e = c.claimCredential(args)
+		} else {
+			b, e = c.putFile(args, true)
+		}
+	case "actions":
+		b, e = c.listActions(args)
 	case "artifact":
+		if len(args) > 1 && args[1] == "put" {
+			b, e = c.putFile(args, false)
+			break
+		}
 		if len(args) != 5 || args[1] != "get" || args[3] != "--out" {
 			return usage("artifact get <id> --out PATH")
 		}
-		b, e = c.do("GET", "/artifacts/"+url.PathEscape(args[2]), nil, "")
-		if e != nil {
-			return e
-		}
-		return disk.Write(args[4], b)
+		return c.getArtifact(args[2], args[4])
 	default:
 		return usage("unknown command")
 	}
@@ -161,6 +218,34 @@ func (c client) run(args []string) error {
 	if !json.Valid(b) {
 		return errors.New("invalid JSON from agent")
 	}
-	_, e = fmt.Fprintln(c.out, string(bytes.TrimSpace(b)))
-	return e
+	return render(c.out, b, c.output)
 }
+
+const helpText = `unraid-cli <command> [flags]
+
+Commands
+  info                              agent version and backend
+  domains                           domain list with modes
+  workflows                         workflow list
+  actions [--domain D] [--effect E] [--search S] [--write]
+                                    catalog discovery
+  workflow describe <workflow>      action schemas for a workflow
+  plan <action> --input JSON|@file  plan a mutation without applying it
+  call <action> --input JSON|@file [--apply] [--dry-run] [--plan ID] [--request-id UUID]
+                                    read, or plan/apply a mutation
+  run lookup <runId|requestId>      receipt lookup
+  credential put --file PATH --action A --target T [--kind password|license_key|json]
+  credential claim <ref> --out PATH
+  artifact get <id> --out PATH | artifact put ...
+  version                           print the version
+
+Global flags
+  --server URL        agent base URL (default https://127.0.0.1:9443)
+  --token | --token-file
+  --insecure          skip TLS verification (loopback only)
+  --output json|jsonl|table
+                      data format on stdout (default json); diagnostics use stderr
+
+Exit codes
+  0 success   2 usage, authorization or input refused   3 backend or agent error
+`

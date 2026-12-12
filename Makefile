@@ -6,8 +6,8 @@ export GOPROXY := off
 .PHONY: build test openapi version package package-test
 build:
 	mkdir -p dist
-	go build -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-agent ./cmd/unraid-agent
-	go build -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-cli ./cmd/unraid-cli
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=true -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-agent ./cmd/unraid-agent
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=true -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-cli ./cmd/unraid-cli
 
 package:
 	./scripts/package.sh
@@ -20,6 +20,11 @@ test:
 
 openapi:
 	go run ./cmd/unraid-agent --openapi > openapi.json
+
+# Regenerate the API types from api/proto (protoc + protoc-gen-go required).
+proto:
+	protoc --proto_path=api/proto --go_out=. --go_opt=module=github.com/lrvy/unraid-cli \
+		api/proto/unraid/v1/types.proto
 
 version:
 	@echo $(VERSION)

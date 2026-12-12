@@ -22,5 +22,7 @@ if "@" in out.replace("@@", ""):
     leftovers = [line for line in out.splitlines() if "@" in line and "email" not in line.lower()]
     if leftovers:
         raise SystemExit("unrendered template placeholders:\n" + "\n".join(leftovers[:10]))
-(root / "packaging/unraid-cli.plg").write_text(out)
-print(f"rendered packaging/unraid-cli.plg for {version}")
+destination = pathlib.Path(sys.argv[5]) if len(sys.argv) > 5 else root / "dist/unraid-cli.plg"
+destination.parent.mkdir(parents=True, exist_ok=True)
+destination.write_text(out)
+print(f"rendered {destination.name} for {version}")

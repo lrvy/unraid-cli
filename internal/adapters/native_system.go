@@ -2,88 +2,92 @@ package adapters
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"github.com/lrvy/unraid-cli/internal/disk"
-	"os"
-	"path/filepath"
+	"errors"
+	"io/fs"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type NativeSystem struct {
+	encodePassword func(context.Context, string) (string, error)
+	root           string
+	tool           nativeTool
+	now            func() time.Time
 	nativeHost
 	Notifier
 }
 type NativeNotifier struct{}
 
-func (NativeNotifier) Send(ctx context.Context, message string) (Reference, error) {
+var eventRefPattern = regexp.MustCompile(`^unraid-agent-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func (NativeNotifier) Send(ctx context.Context, event, message string) (Reference, error) {
 	if e := authorize(ctx, "system.notifications.send", "host"); e != nil {
-		return Reference{}, e
+		return Reference{}, ErrNotApplied
 	}
 	if _, e := bootVersion(); e != nil {
-		return Reference{}, e
+		return Reference{}, ErrNotApplied
 	}
-	event := "unraid-agent-" + disk.ID()
+	if !eventRefPattern.MatchString(event) {
+		return Reference{}, ErrNotApplied
+	}
 	_, e := command(ctx, "/usr/local/emhttp/webGui/scripts/notify", "-e", event, "-s", "Agent notification", "-d", message, "-i", "normal")
 	if e != nil {
 		return Reference{}, e
 	}
 	return Reference{Ref: event}, nil
 }
-func (NativeSystem) Info(context.Context) (HostInfo, error) {
-	h, e := os.Hostname()
+func (n NativeSystem) Info(context.Context) (HostInfo, error) {
+	h, e := file(n.path("/proc/sys/kernel/hostname"))
 	if e != nil {
 		return HostInfo{}, e
 	}
-	b, e := file("/proc/uptime")
+	b, e := file(n.path("/proc/uptime"))
 	f := strings.Fields(b)
 	if e != nil || len(f) == 0 {
 		return HostInfo{}, errTarget
 	}
 	u, e := strconv.ParseFloat(f[0], 64)
-	return HostInfo{Hostname: h, Uptime: int64(u)}, e
+	if e != nil {
+		return HostInfo{}, e
+	}
+	info := HostInfo{Hostname: h, Uptime: int64(u)}
+	release, e := systemFile(n.path("/etc/unraid-version"), 1024)
+	if errors.Is(e, fs.ErrNotExist) {
+		return info, nil
+	}
+	if e != nil {
+		return HostInfo{}, e
+	}
+	version := parseINI(string(release))[""]["version"]
+	if !osReleaseNumber.MatchString(version) {
+		return HostInfo{}, errTarget
+	}
+	info.UnraidVersion = version
+	return info, nil
 }
 func (NativeSystem) Time(context.Context) (Clock, error) { return Clock{time.Now().UTC()}, nil }
 func (n NativeSystem) SetTime(ctx context.Context, t time.Time) (Reference, error) {
 	if e := authorize(ctx, "system.time.set", "host"); e != nil {
 		return Reference{}, e
 	}
-	if _, e := n.Version(ctx, "host"); e != nil {
-		return Reference{}, e
+	if _, e := n.SystemVersion(ctx, "system.time.set", "host", nil); e != nil {
+		return Reference{}, ErrNotApplied
 	}
-	if _, e := command(ctx, "/bin/date", "-s", t.Format(time.RFC3339)); e != nil {
+	if _, e := n.tool.run(ctx, "/bin/date", "-s", t.Format(time.RFC3339Nano)); e != nil {
 		return Reference{}, e
 	}
 	now := time.Now().UTC()
+	if n.now != nil {
+		now = n.now().UTC()
+	}
 	if now.Sub(t).Abs() > 3*time.Second {
 		return Reference{}, errTarget
 	}
 	return Reference{Ref: now.Format(time.RFC3339)}, nil
 }
-func (NativeSystem) Notifications(context.Context) (List[string], error) {
-	out := List[string]{[]string{}}
-	entries, e := os.ReadDir("/var/local/emhttp/notifications/unread")
-	if os.IsNotExist(e) {
-		return out, nil
-	}
-	for _, f := range entries {
-		if f.Type().IsRegular() {
-			out.Items = append(out.Items, f.Name())
-		}
-	}
-	return out, e
-}
-func (NativeSystem) Diagnostics(context.Context) (Diagnostic, error) {
-	report := map[string]string{}
-	for _, p := range []string{"/etc/unraid-version", "/proc/loadavg", "/proc/uptime", "/proc/meminfo"} {
-		v, e := file(p)
-		if e != nil {
-			return Diagnostic{}, e
-		}
-		report[filepath.Base(p)] = v
-	}
-	b, e := json.MarshalIndent(report, "", "  ")
-	return Diagnostic{fmt.Sprintf("diagnostics-%s.json", time.Now().UTC().Format("20060102")), b}, e
+func (n NativeSystem) Notifications(ctx context.Context) (List[string], error) {
+	list, err := n.NotificationRecords(ctx, "", "unread")
+	return List[string]{Items: list.Items}, err
 }

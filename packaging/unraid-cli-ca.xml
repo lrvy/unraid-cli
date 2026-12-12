@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Plugin>
   <Name>Unraid CLI</Name>
-  <PluginURL>https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/unraid-cli.plg</PluginURL>
+  <PluginURL>https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg</PluginURL>
   <PluginAuthor>lrvy</PluginAuthor>
   <Description>
     Token-scoped remote management for Unraid 7.4.1+ with preflight plans,

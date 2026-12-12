@@ -14,15 +14,16 @@ type Result struct {
 	Evidence any    `json:"evidence,omitempty"`
 }
 type Run struct {
-	ID        string    `json:"id"`
-	RequestID string    `json:"request_id"`
-	Owner     string    `json:"owner"`
-	Action    string    `json:"action"`
-	InputHash string    `json:"input_hash"`
-	Targets   []string  `json:"targets"`
-	Status    string    `json:"status"`
-	Created   time.Time `json:"created"`
-	Results   []Result  `json:"results"`
+	ID               string    `json:"id"`
+	RequestID        string    `json:"request_id"`
+	Owner            string    `json:"owner"`
+	Action           string    `json:"action"`
+	InputHash        string    `json:"input_hash"`
+	Targets          []string  `json:"targets"`
+	NetworkProviders []string  `json:"network_providers,omitempty"`
+	Status           string    `json:"status"`
+	Created          time.Time `json:"created"`
+	Results          []Result  `json:"results"`
 }
 type Store struct{ Dir string }
 
