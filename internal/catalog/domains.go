@@ -235,6 +235,7 @@ func domainActions() []Action {
 		add("storage.disk."+op, "exec", "disk", nil, nil, obj, "Requested power state read back from the same emhttp slot and stable disk ID")
 	}
 	read("storage.disk.list.get", "disk", items(Object(props{"id": name, "device": Str, "smart": obj}, "id", "device", "smart")), "Stable disk ID and SMART report")
+	read("storage.disk.list", "host", items(Object(props{"id": name, "device": Str, "smart": obj}, "id", "device", "smart")), "Stable disk ID and SMART report for every disk")
 	read("storage.parity.status", "host", Object(props{
 		"state":       Str,
 		"state_enum":  Schema{Type: "string", Enum: arrayStateEnum},
@@ -289,6 +290,7 @@ func domainActions() []Action {
 	}, "cpu", "balloon", "block"), "Scoped libvirt CPU nanoseconds, balloon KiB and block byte counters")
 	write("vm.autostart.update", "vm", props{"enabled": Bool}, []string{"enabled"}, "Autostart setting read back from the same UUID")
 	read("vm.list.get", "vm", names, "libvirt domain UUIDs")
+	read("vm.vm.list", "host", names, "libvirt domain UUIDs for every domain")
 	write("vm.snapshot.create", "vm", props{"name": name}, []string{"name"}, "Snapshot name read back from libvirt")
 	read("vm.snapshot.list", "vm", names, "Snapshot names read from libvirt for the selected domain")
 	write("vm.snapshot.revert", "snapshot", props{"name": name}, []string{"name"}, "Current snapshot and restored domain state read back from libvirt")
@@ -334,6 +336,7 @@ func domainActions() []Action {
 	add("software.plugins.inactive.get", "read", "plugin", props{"state": archiveState}, []string{"state"}, items(Object(props{"id": Str, "state": archiveState, "sha256": archiveDigest}, "id", "state", "sha256")), "State, plugin IDs and digests in the selected native error or stale manifest directory")
 	write("software.plugin.inactive.delete", "plugin", props{"state": archiveState, "sha256": archiveDigest, "confirm": Bool}, []string{"state", "sha256", "confirm"}, "Approved inactive manifest removed from the selected native archive with matching digest")
 	read("software.plugins.get", "plugin", Object(props{"items": {Type: "array", Items: &Str}, "versions": obj}, "items", "versions"), "Installed plugin IDs and versions read from native registrations")
+	read("software.plugin.list", "host", Object(props{"items": {Type: "array", Items: &Str}, "versions": obj}, "items", "versions"), "Installed plugin IDs and versions for every plugin")
 	read("software.plugin.check_updates", "plugin", fields, "Native check and downloaded manifest version for the registered plugin")
 	write("software.plugin.install_url", "plugin", props{"url": pattern(`^https://[^[:space:]]+$`)}, []string{"url"}, "Approved HTTPS source, pinned digest, installed registration and version")
 	write("software.plugin.update", "plugin", nil, nil, "Newer checked manifest matched to administrator approval and registered version")
@@ -485,7 +488,6 @@ func (a Action) ValidScope(key string) bool {
 	return ok && targetSchema(a.Target).Valid(v)
 }
 func boolPtr(b bool) *bool { return &b }
-
 
 var arrayStateEnum = []string{
 	"ARRAY_STATE_UNKNOWN", "ARRAY_STATE_STARTED", "ARRAY_STATE_STOPPED",

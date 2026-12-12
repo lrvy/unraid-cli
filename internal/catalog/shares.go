@@ -52,14 +52,16 @@ func shareActions() []Action {
 	edit["security"] = security
 	const boot = "/boot/config"
 	const emhttp = "/var/local/emhttp"
-	add("shares.list.get", "read", "share", nil, nil, Object(map[string]Schema{"items": {Type: "array", Items: &Schema{
+	shareList := Object(map[string]Schema{"items": {Type: "array", Items: &Schema{
 		Type: "object",
 		Properties: map[string]Schema{
 			"name": Str, "comment": Str, "export": Str, "security": Str,
 			"exclusive": Str, "cow": Str,
 		},
 		Required: []string{"name", "comment", "export", "security", "exclusive", "cow"}, Additional: boolPtr(false),
-	}}}, "items"), "Configured shares with export and policy state", boot)
+	}}}, "items")
+	add("shares.list.get", "read", "share", nil, nil, shareList, "Configured shares with export and policy state", boot)
+	add("shares.share.list", "read", "host", nil, nil, shareList, "Configured shares with export and policy state for every share", boot)
 	add("shares.config.get", "read", "share", nil, nil, fields, "Share placement and access configuration", boot)
 	add("shares.config.update", "write", "share", edit, nil, Schema{}, "Changed share settings read back", emhttp, boot, "emcmd")
 	add("shares.rename", "write", "share", props{"new_name": pattern("^[A-Za-z]([A-Za-z0-9._-]{0,38}[A-Za-z0-9_-])?$")}, []string{"new_name"}, Schema{}, "Old share absent and new share active with preserved settings", emhttp, boot, "emcmd")

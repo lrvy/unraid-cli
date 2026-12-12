@@ -294,6 +294,8 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		return arrayStatusBodyFrom(f)
 	case "storage.disk.list.get":
 		return scopedList(ctx, id, s.Storage.Disks, func(d adapters.Disk) string { return d.ID })
+	case "storage.disk.list":
+		return scopedList(ctx, "", s.Storage.Disks, func(d adapters.Disk) string { return d.ID })
 	case "storage.parity.history.get":
 		return s.Storage.ParityHistory(ctx)
 	case "storage.parity.status":
@@ -304,6 +306,8 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		return parityStatusBodyFrom(f)
 	case "shares.list.get":
 		return s.sharesList(ctx, id)
+	case "shares.share.list":
+		return s.sharesList(ctx, "")
 	case "shares.config.get":
 		return s.Shares.Config(ctx, id)
 	case "shares.jobs.queue.get":
@@ -356,6 +360,8 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		return usageBodyFrom(f)
 	case "vm.list.get":
 		return scopedList(ctx, id, s.VMs.Domains, nameOf)
+	case "vm.vm.list":
+		return scopedList(ctx, "", s.VMs.Domains, nameOf)
 	case "vm.snapshot.list":
 		return s.VMs.ListSnapshots(ctx, id)
 	case "network.interface_rules.get":
@@ -397,6 +403,8 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		}, func(p adapters.InactivePlugin) string { return p.ID })
 	case "software.plugins.get":
 		return s.softwareInventory(ctx, id)
+	case "software.plugin.list":
+		return s.softwareInventory(ctx, "")
 	case "software.languages.get":
 		return scopedList(ctx, id, s.Software.Languages, func(v adapters.LanguagePack) string { return v.ID })
 	case "software.language.check_updates":
