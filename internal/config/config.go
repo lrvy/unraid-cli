@@ -4,13 +4,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/lrvy/unraid-cli/internal/disk"
+	"fmt"
 	"io"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
+
+	"github.com/lrvy/unraid-cli/internal/catalog"
+	"github.com/lrvy/unraid-cli/internal/disk"
 )
 
 const (
@@ -19,15 +23,74 @@ const (
 	Inherit = "inherit"
 )
 
+type Grant struct {
+	Action  string   `json:"action"`
+	Targets []string `json:"targets"`
+}
+
 type Token struct {
 	ID      string     `json:"id"`
 	Label   string     `json:"label"`
 	Hash    string     `json:"sha256"`
 	Created time.Time  `json:"created"`
 	Revoked *time.Time `json:"revoked,omitempty"`
-	Actions []string   `json:"actions"`
-	Targets []string   `json:"targets"`
+	// Only nil denotes the legacy Cartesian product. An explicit [] grants
+	// nothing and must survive a round trip, even with stale legacy fields.
+	Grants  []Grant  `json:"grants,omitzero"`
+	Actions []string `json:"actions"`
+	Targets []string `json:"targets"`
 }
+
+// EffectiveGrants expands a legacy token for display without freezing its
+// all-actions default or treating an unrestricted legacy scope as a new grant.
+func (t Token) EffectiveGrants() []Grant {
+	if t.Grants != nil {
+		return t.Grants
+	}
+	actions := t.Actions
+	if actions == nil {
+		for _, a := range catalog.Actions {
+			actions = append(actions, a.ID)
+		}
+	}
+	grants := make([]Grant, 0, len(actions))
+	for _, action := range actions {
+		grants = append(grants, Grant{Action: action, Targets: t.Targets})
+	}
+	return grants
+}
+
+// SetGrants validates the complete replacement before deriving the legacy
+// summary. Preserve first occurrence order so saves and fingerprints are stable.
+func (t *Token) SetGrants(grants []Grant) error {
+	actions := make([]string, 0, len(grants))
+	targets := []string{}
+	seen := map[string]bool{}
+	for _, g := range grants {
+		if !slices.ContainsFunc(catalog.Actions, func(a catalog.Action) bool { return a.ID == g.Action }) {
+			return fmt.Errorf("unknown action in token grant: %s", g.Action)
+		}
+		if slices.Contains(actions, g.Action) {
+			return fmt.Errorf("duplicate token grant for %s", g.Action)
+		}
+		if len(g.Targets) == 0 {
+			return fmt.Errorf("token grant for %s requires targets", g.Action)
+		}
+		actions = append(actions, g.Action)
+		for _, target := range g.Targets {
+			if !catalog.ValidTokenTarget([]string{g.Action}, target) {
+				return fmt.Errorf("invalid target for %s", g.Action)
+			}
+			if !seen[target] {
+				seen[target] = true
+				targets = append(targets, target)
+			}
+		}
+	}
+	t.Grants, t.Actions, t.Targets = grants, actions, targets
+	return nil
+}
+
 type State struct {
 	Version                int                   `json:"version"`
 	PolicyVersion          uint64                `json:"policy_version"`
@@ -45,7 +108,7 @@ type State struct {
 func Default() State {
 	return State{Version: 1, PolicyVersion: 1, Mode: RO, Listen: "127.0.0.1:19443", Domains: map[string]string{}}
 }
-func (s State) validate() error {
+func (s State) validateAndNormalize() error {
 	if s.Version != 1 || s.PolicyVersion == 0 || s.Mode != RO && s.Mode != RW || s.Listen == "" || (s.Cert == "") != (s.Key == "") {
 		return errors.New("invalid state settings")
 	}
@@ -56,10 +119,15 @@ func (s State) validate() error {
 	}
 	ids := map[string]bool{}
 	hashes := map[string]bool{}
-	for _, t := range s.Tokens {
+	for i, t := range s.Tokens {
 		b, e := hex.DecodeString(t.Hash)
 		if t.ID == "" || ids[t.ID] || e != nil || len(b) != 32 || hashes[string(b)] {
 			return errors.New("invalid or duplicate token record")
+		}
+		if t.Grants != nil {
+			if err := s.Tokens[i].SetGrants(t.Grants); err != nil {
+				return err
+			}
 		}
 		ids[t.ID] = true
 		hashes[string(b)] = true
@@ -95,7 +163,8 @@ func validateCommands(rules [][]string) error {
 	return nil
 }
 func Save(dir string, s State) error {
-	if e := s.validate(); e != nil {
+	s.Tokens = slices.Clone(s.Tokens)
+	if e := s.validateAndNormalize(); e != nil {
 		return e
 	}
 	return disk.Save(filepath.Join(dir, "state.json"), s)
@@ -114,7 +183,7 @@ func Load(dir string) (State, error) {
 		e = errors.New("trailing data in state file")
 	}
 	if e == nil {
-		e = s.validate()
+		e = s.validateAndNormalize()
 	}
 	return s, e
 }

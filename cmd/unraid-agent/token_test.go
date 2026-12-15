@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -111,6 +114,77 @@ func TestIssueValidatesTargets(t *testing.T) {
 	for _, target := range []string{"container:", "container:hindsight-eval", "hindsight-eval", id + "x", "container:" + strings.Repeat("A", 64)} {
 		if e := tokenCommand(dir, []string{"issue", "--actions", "docker.lifecycle.stop", "--targets", target, "--out", out}, &bytes.Buffer{}); e == nil {
 			t.Errorf("accepted invalid target %q", target)
+		}
+	}
+}
+
+func TestIssuePairedGrants(t *testing.T) {
+	dir := t.TempDir()
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	want := []config.Grant{
+		{Action: "docker.inspect.get", Targets: []string{"container:" + a}},
+		{Action: "docker.lifecycle.stop", Targets: []string{b}},
+	}
+	var out bytes.Buffer
+	if err := tokenCommand(dir, []string{
+		"issue", "--out", filepath.Join(dir, "scoped"),
+		"--grant", "docker.inspect.get:container:" + a, "--grant", "docker.lifecycle.stop:" + b,
+	}, &out); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSpace(out.String())
+	out.Reset()
+	if err := tokenCommand(dir, []string{"rotate", id, "--out", filepath.Join(dir, "rotated")}, &out); err != nil {
+		t.Fatal(err)
+	}
+	state, err := config.Load(dir)
+	if err != nil || len(state.Tokens) != 1 || !reflect.DeepEqual(state.Tokens[0].Grants, want) {
+		t.Fatal("issue or rotation changed the action/target pairing", err)
+	}
+	out.Reset()
+	if err := tokenCommand(dir, []string{"list"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var listed []tokenMeta
+	if err := json.Unmarshal(out.Bytes(), &listed); err != nil || len(listed) != 1 || listed[0].ID != id || !reflect.DeepEqual(listed[0].Grants, want) {
+		t.Fatal("token list did not report the effective grants", err)
+	}
+}
+
+func TestIssueLegacyProduct(t *testing.T) {
+	dir := t.TempDir()
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	args := []string{"issue", "--out", filepath.Join(dir, "legacy"), "--actions", "docker.inspect.get,docker.lifecycle.stop", "--targets", a + "," + b}
+	if err := tokenCommand(dir, args, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := config.Load(dir)
+	want := []config.Grant{
+		{Action: "docker.inspect.get", Targets: []string{a, b}},
+		{Action: "docker.lifecycle.stop", Targets: []string{a, b}},
+	}
+	if err != nil || len(state.Tokens) != 1 || !reflect.DeepEqual(state.Tokens[0].Grants, want) {
+		t.Fatal("legacy product not persisted", err)
+	}
+}
+
+func TestIssueRejectsInvalidGrants(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "invalid")
+	for _, flags := range [][]string{
+		{"--grant", "unknown:host"},
+		{"--grant", "system.info.get:host", "--grant", "system.info.get:host"},
+		{"--grant", "system.info.get:host", "--grant", "docker.inspect.get:host"},
+		{"--grant", "system.info.get:"},
+		{"--grant", "system.info.get"},
+		{"--grant", "system.info.get:host,"},
+	} {
+		args := append([]string{"issue", "--out", file}, flags...)
+		if err := tokenCommand(dir, args, &bytes.Buffer{}); err == nil {
+			t.Fatalf("accepted invalid flags: %v", flags)
+		}
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("invalid issue created a token file")
 		}
 	}
 }

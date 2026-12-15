@@ -1,0 +1,111 @@
+package config
+
+import (
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lrvy/unraid-cli/internal/catalog"
+	"github.com/lrvy/unraid-cli/internal/disk"
+)
+
+func TestGrantRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	s := Default()
+	s.Tokens = []Token{{
+		ID: "test", Hash: disk.Hash([]byte("test")),
+		Actions: []string{"system.info.get"}, Targets: []string{"host"},
+		Grants: []Grant{
+			{Action: "docker.inspect.get", Targets: []string{a, b}},
+			{Action: "docker.lifecycle.stop", Targets: []string{b}},
+		},
+	}}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	var onDisk State
+	if err := disk.Load(filepath.Join(dir, "state.json"), &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	got := onDisk.Tokens[0]
+	if !slices.Equal(got.Actions, []string{"docker.inspect.get", "docker.lifecycle.stop"}) || !slices.Equal(got.Targets, []string{a, b}) || !reflect.DeepEqual(got.Grants, s.Tokens[0].Grants) {
+		t.Fatal("save did not derive the ordered unions from grants")
+	}
+	// A hand-edited record can also have stale (or missing) summaries.
+	if err := disk.Save(filepath.Join(dir, "state.json"), s); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(dir)
+	if err != nil || !reflect.DeepEqual(loaded.Tokens, onDisk.Tokens) {
+		t.Fatal("load trusted the legacy fields over grants", err)
+	}
+	s.Tokens[0].Grants = []Grant{}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = loaded.Tokens[0]
+	if got.Grants == nil || len(got.Grants) != 0 || !reflect.DeepEqual(got.Actions, []string{}) || !reflect.DeepEqual(got.Targets, []string{}) {
+		t.Fatal("explicit deny-all did not survive save/load")
+	}
+}
+
+func TestInvalidGrants(t *testing.T) {
+	host := Grant{Action: "system.info.get", Targets: []string{"host"}}
+	for name, grants := range map[string][]Grant{
+		"unknown action":  {{Action: "unknown", Targets: host.Targets}},
+		"duplicate":       {host, host},
+		"wrong action":    {host, {Action: "docker.inspect.get", Targets: host.Targets}},
+		"missing targets": {{Action: host.Action}},
+		"empty targets":   {{Action: host.Action, Targets: []string{}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := Default()
+			s.Tokens = []Token{{ID: "test", Hash: disk.Hash([]byte("test")), Grants: grants}}
+			if err := Save(dir, s); err == nil {
+				t.Fatal("saved invalid grants")
+			}
+			if err := disk.Save(filepath.Join(dir, "state.json"), s); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(dir); err == nil {
+				t.Fatal("loaded invalid grants")
+			}
+		})
+	}
+}
+
+func TestLegacyGrantRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s := Default()
+	s.Tokens = []Token{
+		{ID: "all", Hash: disk.Hash([]byte("all"))},
+		{ID: "none", Hash: disk.Hash([]byte("none")), Actions: []string{}, Targets: []string{}},
+		{ID: "mixed", Hash: disk.Hash([]byte("mixed")), Actions: []string{"system.info.get", "docker.inspect.get"}, Targets: []string{"host", strings.Repeat("a", 64)}},
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(dir)
+	if err != nil || !reflect.DeepEqual(got.Tokens, s.Tokens) {
+		t.Fatal("legacy token defaults changed", err)
+	}
+	if all := got.Tokens[0].EffectiveGrants(); len(all) != len(catalog.Actions) || all[0].Targets != nil {
+		t.Fatal("legacy all did not expand to the full catalog")
+	}
+	if none := got.Tokens[1].EffectiveGrants(); none == nil || len(none) != 0 {
+		t.Fatal("empty legacy lists should grant nothing")
+	}
+	mixed := got.Tokens[2]
+	want := []Grant{{Action: mixed.Actions[0], Targets: mixed.Targets}, {Action: mixed.Actions[1], Targets: mixed.Targets}}
+	if !reflect.DeepEqual(mixed.EffectiveGrants(), want) {
+		t.Fatal("legacy action/target product changed")
+	}
+}

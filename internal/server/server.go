@@ -153,15 +153,17 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 func permitted(sub auth.Subject, a catalog.Action, targets []string) bool {
+	p := policy.Policy{State: sub.State}
 	// A custom identity provider can grant logins and trigger issuer discovery.
 	// Its exact local provider and issuer grants are required even on a general token.
-	if catalog.SSOProviderWrite(a.ID) && sub.Token.Targets == nil {
-		return false
+	if catalog.SSOProviderWrite(a.ID) {
+		if scope, ok := p.Scope(sub.Token, a); !ok || scope == nil {
+			return false
+		}
 	}
 	if len(targets) == 0 {
 		return false
 	}
-	p := policy.Policy{State: sub.State}
 	if a.ID == "hardware.cpu.pinning.update" && len(targets) == 2 {
 		update, ok := catalog.Find("docker.container", "update")
 		if !ok || !p.Allowed(sub.Token, update, targets[0]) {
@@ -182,38 +184,38 @@ func (s *Server) visibleActions(sub auth.Subject, snap capabilities.Snapshot) []
 	var actions []catalog.Action
 	p := policy.Policy{State: sub.State}
 	for _, a := range catalog.Actions {
-		if !p.Visible(sub.Token, a) {
+		targets, visible := p.Scope(sub.Token, a)
+		if !visible {
 			continue
 		}
 		if a.ID == "system.exec.host" && len(sub.State.Allowlist) == 0 || a.ID == "docker.container.exec" && !p.HasContainerCommand(sub.Token, a) {
 			continue
 		}
-		if catalog.ShareQueueDispatchAction(a.ID) && sub.Token.Targets != nil && !slices.Contains(sub.Token.Targets, "host") {
+		if catalog.ShareQueueDispatchAction(a.ID) && targets != nil && !slices.Contains(targets, "host") {
 			continue
 		}
-		if sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, func(t string) bool { return validScope(a, t) }) {
+		if targets != nil && !slices.ContainsFunc(targets, func(t string) bool { return validScope(a, t) }) {
 			continue
 		}
-		if a.ID == "docker.container.update_image" && sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, (catalog.Action{Target: "container"}).ValidScope) {
+		if a.ID == "docker.container.update_image" && targets != nil && !slices.ContainsFunc(targets, (catalog.Action{Target: "container"}).ValidScope) {
 			continue
 		}
-		if catalog.ExternalVMSnapshot(a.ID) && !catalog.HasExternalSnapshotScopes(sub.Token.Targets) {
+		if catalog.ExternalVMSnapshot(a.ID) && !catalog.HasExternalSnapshotScopes(targets) {
 			continue
 		}
 		if a.ID == "hardware.cpu.pinning.update" {
-			var visible bool
-			a, visible = pinDiscovery(a, sub, snap)
+			a, visible = pinDiscovery(a, sub, snap, targets)
 			if !visible {
 				continue
 			}
 		}
-		if !catalog.HasIdentityGrantTargets(a, sub.Token.Targets) {
+		if !catalog.HasIdentityGrantTargets(a, targets) {
 			continue
 		}
-		if (catalog.StoragePoolAction(a.ID) && a.Target == "disk" || a.ID == "storage.disk.settings.update") && sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, func(key string) bool { return strings.HasPrefix(key, "disk:") && a.ValidScope(key) }) {
+		if (catalog.StoragePoolAction(a.ID) && a.Target == "disk" || a.ID == "storage.disk.settings.update") && targets != nil && !slices.ContainsFunc(targets, func(key string) bool { return strings.HasPrefix(key, "disk:") && a.ValidScope(key) }) {
 			continue
 		}
-		if a.ID == "identity.share_access.update" && sub.Token.Targets != nil && !slices.ContainsFunc(sub.Token.Targets, func(t string) bool { return (catalog.Action{Target: "share"}).ValidScope(t) }) {
+		if a.ID == "identity.share_access.update" && targets != nil && !slices.ContainsFunc(targets, func(t string) bool { return (catalog.Action{Target: "share"}).ValidScope(t) }) {
 			continue
 		}
 		if _, _, err := s.selectBackend(a, snap); err != nil {

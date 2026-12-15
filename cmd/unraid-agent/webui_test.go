@@ -192,7 +192,11 @@ func TestUIUpdateTokenGrants(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			want := map[string]any{"updated": true, "id": id, "actions": tc.actions, "targets": tc.targets}
+			var grants []any
+			for _, action := range tc.actions {
+				grants = append(grants, map[string]any{"action": action, "targets": tc.targets})
+			}
+			want := map[string]any{"updated": true, "id": id, "actions": tc.actions, "targets": tc.targets, "grants": grants}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatal("expected only the update status, token ID and new grants")
 			}
@@ -255,5 +259,82 @@ func TestUIUpdateTokenGrantsRejected(t *testing.T) {
 	after, e := config.Load(c.StateDir)
 	if e != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("rejected update changed state", e)
+	}
+}
+
+func TestUIPairedGrants(t *testing.T) {
+	a, _, c := testUIRuntime(t)
+	first, second := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	inspect := map[string]any{"action": "docker.inspect.get", "targets": []any{first}}
+	stop := map[string]any{"action": "docker.lifecycle.stop", "targets": []any{second}}
+	grants := []any{inspect, stop}
+	issued, err := callUI(t, a, map[string]any{
+		"op": "issue", "grants": grants, "actions": []string{"system.info.get"}, "targets": []string{"host"},
+	})
+	if err != nil || !reflect.DeepEqual(issued["grants"], grants) {
+		t.Fatal("issue did not prefer explicit grants", err)
+	}
+	initial, err := config.Load(c.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := issued["id"]
+	actions := []any{inspect["action"], stop["action"]}
+	targets := []any{first, second}
+	// Widen inspect only. Neither flattened summary changes.
+	wider := []any{map[string]any{"action": inspect["action"], "targets": targets}, stop}
+	update := map[string]any{"op": "update", "id": id, "grants": wider, "actions": actions, "targets": targets}
+	for range 2 {
+		got, err := callUI(t, a, update)
+		want := map[string]any{"updated": true, "id": id, "actions": actions, "targets": targets, "grants": wider}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatal("incorrect update response", err)
+		}
+		view, err := callUI(t, a, map[string]any{"op": "state"})
+		if err != nil || view["policy_version"] != float64(initial.PolicyVersion+1) || !reflect.DeepEqual(view["tokens"].([]any)[0].(map[string]any)["grants"], wider) {
+			t.Fatal("update or no-op did not preserve grant pairs and version", err)
+		}
+	}
+	// A legacy update explicitly restores the product, not the old pairing.
+	delete(update, "grants")
+	got, err := callUI(t, a, update)
+	product := []any{wider[0], map[string]any{"action": stop["action"], "targets": targets}}
+	if err != nil || !reflect.DeepEqual(got["grants"], product) {
+		t.Fatal("legacy update did not report the Cartesian product", err)
+	}
+	final, err := config.Load(c.StateDir)
+	if err != nil || final.PolicyVersion != initial.PolicyVersion+2 || initial.Tokens[0].Hash != final.Tokens[0].Hash || len(final.Tokens[0].Grants) != 2 || !slices.Equal(final.Tokens[0].Grants[1].Targets, []string{first, second}) {
+		t.Fatal("legacy update lost a grant, changed the credential or missed a version bump", err)
+	}
+}
+
+func TestUIRejectsInvalidGrants(t *testing.T) {
+	a, _, c := testUIRuntime(t)
+	host := config.Grant{Action: "system.info.get", Targets: []string{"host"}}
+	issued, err := callUI(t, a, map[string]any{"op": "issue", "grants": []config.Grant{host}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := config.Load(c.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"issue", "update"} {
+		for _, grants := range [][]config.Grant{
+			{}, {host, host}, {{Action: "unknown", Targets: host.Targets}},
+			{host, {Action: "docker.inspect.get", Targets: host.Targets}},
+			{{Action: host.Action}}, {{Action: host.Action, Targets: []string{}}},
+		} {
+			_, err := callUI(t, a, map[string]any{
+				"op": op, "id": issued["id"], "grants": grants, "actions": []string{host.Action}, "targets": host.Targets,
+			})
+			if err == nil {
+				t.Fatalf("%s fell back to legacy fields for invalid grants %v", op, grants)
+			}
+		}
+	}
+	after, err := config.Load(c.StateDir)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("invalid grants changed state", err)
 	}
 }

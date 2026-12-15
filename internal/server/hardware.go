@@ -16,16 +16,21 @@ import (
 	"github.com/lrvy/unraid-cli/internal/runs"
 )
 
-func pinDiscovery(a catalog.Action, sub auth.Subject, snap capabilities.Snapshot) (catalog.Action, bool) {
-	targets := sub.Token.Targets
+func pinDiscovery(a catalog.Action, sub auth.Subject, snap capabilities.Snapshot, targets []string) (catalog.Action, bool) {
+	p := policy.Policy{State: sub.State}
 	workload := a.Input.Properties["target"]
 	if targets != nil && !slices.ContainsFunc(targets, func(key string) bool { return workload.Valid(key) }) {
 		return a, false
 	}
 	update, ok := catalog.Find("docker.container", "update")
-	canRecreate := ok && (policy.Policy{State: sub.State}).Visible(sub.Token, update) && snap.Keys[capabilities.Docker].Available && snap.Keys[capabilities.Plugins].Available
+	canRecreate := ok && p.Visible(sub.Token, update) && snap.Keys[capabilities.Docker].Available && snap.Keys[capabilities.Plugins].Available
 	if targets != nil {
-		canRecreate = canRecreate && slices.ContainsFunc(targets, func(key string) bool { return update.ValidScope(key) }) && slices.ContainsFunc(targets, func(key string) bool { return strings.HasPrefix(key, "template:") && a.ValidScope(key) })
+		// The Docker update grant must cover the same container as pinning.
+		canRecreate = canRecreate && slices.ContainsFunc(targets, func(key string) bool {
+			return update.ValidScope(key) && p.Allowed(sub.Token, update, key)
+		}) && slices.ContainsFunc(targets, func(key string) bool {
+			return strings.HasPrefix(key, "template:") && a.ValidScope(key)
+		})
 	}
 	if !canRecreate {
 		a.Input.Properties = maps.Clone(a.Input.Properties)

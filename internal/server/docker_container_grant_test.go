@@ -72,3 +72,36 @@ func TestContainerPrefixedGrantScope(t *testing.T) {
 	check(t, f.req("POST", "/workflows/docker.container/actions/inspect", tok, "", M{"input": M{"target": second}}), 403)
 	check(t, f.req("POST", life+"plans", tok, "", M{"action": "stop", "input": M{"target": second}}), 403)
 }
+
+func TestPairedGrantsDiscoveryAndDispatch(t *testing.T) {
+	f := setup(t)
+	f.state.Tokens[0].Grants = []config.Grant{
+		{Action: "docker.inspect.get", Targets: []string{"container:" + first}},
+		{Action: "docker.lifecycle.stop", Targets: []string{second}},
+		// This action cannot borrow a container ID from either other grant.
+		{Action: "docker.container.update_image", Targets: []string{"network:web"}},
+	}
+	f.save()
+	const inspect = "/workflows/docker.inspect/actions/get"
+	doc := check(t, f.req("GET", "/openapi.json", f.admin, "", nil), 200)
+	paths := doc["paths"].(M)
+	if paths[inspect] == nil || paths[life+"actions/stop"] == nil || paths["/workflows/docker.container/actions/update_image"] != nil {
+		t.Fatal("OpenAPI used the union of grant targets")
+	}
+	session := f.mcpInit(f.admin)
+	tools := f.mcpResult(f.admin, session, "tools/list", M{})["tools"].([]any)
+	if len(tools) != 2 {
+		t.Fatalf("MCP advertised %d tools, want only inspect and stop", len(tools))
+	}
+	check(t, f.req("POST", inspect, f.admin, "", M{"input": M{"target": first}}), 200)
+	check(t, f.req("POST", inspect, f.admin, "", M{"input": M{"target": second}}), 403)
+	for _, input := range []M{{"target": first}, {"targets": []string{first, second}}} {
+		check(t, f.req("POST", life+"plans", f.admin, "", M{"action": "stop", "input": input}), 403)
+	}
+	input := M{"target": second}
+	plan := f.plan("stop", input)
+	check(t, f.call("stop", plan, "paired-stop", input), 200)
+	if f.docker.States[first].State != "running" || f.docker.States[second].State == "running" {
+		t.Fatal("stop dispatched to the wrong container")
+	}
+}

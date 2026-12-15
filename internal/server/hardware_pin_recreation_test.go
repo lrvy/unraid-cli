@@ -28,6 +28,18 @@ func TestPinRecreationGrantsAndReplay(t *testing.T) {
 			t.Fatal("discovery offered incompatible pinning input")
 		}
 	}
+	f.state.Tokens[0].Grants = []config.Grant{
+		{Action: action, Targets: []string{id, tmpl}},
+		{Action: dockerUpdate, Targets: []string{first}},
+	}
+	f.save()
+	recreationVisible(false)
+	check(t, f.req("POST", planPath, f.admin, "", request), 403)
+	f.state.Tokens[0].Grants[1].Targets = []string{"container:" + id}
+	f.save()
+	recreationVisible(true)
+
+	f.state.Tokens[0].Grants = nil
 	f.state.Tokens[0].Actions = []string{action}
 	f.state.Tokens[0].Targets = []string{id, tmpl}
 	f.save()

@@ -31,20 +31,25 @@ type uiRequest struct {
 	Label         string            `json:"label"`
 	Actions       []string          `json:"actions"`
 	Targets       []string          `json:"targets"`
+	Grants        []config.Grant    `json:"grants"`
 }
 type tokenMeta struct {
-	ID      string     `json:"id"`
-	Label   string     `json:"label"`
-	Created time.Time  `json:"created"`
-	Revoked *time.Time `json:"revoked,omitempty"`
-	Actions []string   `json:"actions"`
-	Targets []string   `json:"targets"`
+	ID      string         `json:"id"`
+	Label   string         `json:"label"`
+	Created time.Time      `json:"created"`
+	Revoked *time.Time     `json:"revoked,omitempty"`
+	Actions []string       `json:"actions"`
+	Targets []string       `json:"targets"`
+	Grants  []config.Grant `json:"grants"`
 }
 
 func publicTokens(s config.State) []tokenMeta {
 	rows := []tokenMeta{}
 	for _, t := range s.Tokens {
-		rows = append(rows, tokenMeta{t.ID, t.Label, t.Created, t.Revoked, t.Actions, t.Targets})
+		rows = append(rows, tokenMeta{
+			ID: t.ID, Label: t.Label, Created: t.Created, Revoked: t.Revoked,
+			Actions: t.Actions, Targets: t.Targets, Grants: t.EffectiveGrants(),
+		})
 	}
 	return rows
 }
@@ -150,72 +155,58 @@ func (a adminRuntime) webui(in io.Reader, out io.Writer) error {
 }
 
 func editUIToken(dir string, q uiRequest, out io.Writer) error {
-	var args []string
-	switch q.Op {
-	case "issue":
-		if len(q.Actions) == 0 || len(q.Actions) > len(catalog.Actions) || len(q.Targets) > 128 || len(q.Label) > 128 || strings.IndexFunc(q.Label, unicode.IsControl) >= 0 {
-			return errors.New("invalid token label or grants")
-		}
-		for _, target := range q.Targets {
-			if !catalog.ValidTokenTarget(q.Actions, target) {
-				return errors.New("invalid target for selected actions")
+	if q.Op == "issue" && (len(q.Label) > 128 || strings.IndexFunc(q.Label, unicode.IsControl) >= 0) {
+		return errors.New("invalid token label")
+	}
+	if q.Op == "issue" || q.Op == "update" {
+		if q.Grants != nil {
+			if len(q.Grants) > len(catalog.Actions) || slices.ContainsFunc(q.Grants, func(g config.Grant) bool { return len(g.Targets) > 128 }) {
+				return errors.New("too many token grants or targets")
 			}
+		} else if len(q.Actions) > len(catalog.Actions) || len(q.Targets) > 128 || q.Op == "update" && len(q.Targets) == 0 {
+			return errors.New("invalid token actions or targets")
 		}
-		args = []string{"issue", "--label", q.Label, "--actions", strings.Join(q.Actions, ","), "--targets", strings.Join(q.Targets, ","), "--out", "response"}
-	case "update":
-		return updateUITokenGrants(dir, q, out)
-	case "rotate":
-		args = []string{"rotate", q.ID, "--out", "response"}
-	case "revoke":
-		args = []string{"revoke", q.ID}
 	}
 	return config.WithLockedState(dir, func(s config.State) error {
-		e := editTokenWithPublisher(dir, s, args, out, func(dir, _ string, state config.State, index int, out io.Writer) error {
-			t := &state.Tokens[index]
-			secret := generateToken(t)
-			if e := config.Save(dir, state); e != nil {
-				return e
+		var i int
+		var err error
+		s.PolicyVersion++
+		switch q.Op {
+		case "issue":
+			i, err = issueToken(&s, q.Label, q.Grants, q.Actions, q.Targets)
+		case "rotate", "update":
+			i, err = activeToken(s, q.ID)
+		case "revoke":
+			if err := revokeToken(dir, s, q.ID); err != nil {
+				return err
 			}
-			return json.NewEncoder(out).Encode(map[string]string{"id": t.ID, "token": secret})
-		})
-		if e != nil {
-			return e
-		}
-		if q.Op == "revoke" {
 			return json.NewEncoder(out).Encode(map[string]bool{"revoked": true})
+		default:
+			return errors.New("unknown token operation")
 		}
-		return nil
-	})
-}
-
-func updateUITokenGrants(dir string, q uiRequest, out io.Writer) error {
-	// An empty target list would grant access to all targets.
-	if len(q.Actions) == 0 || len(q.Targets) == 0 {
-		return errors.New("update requires actions and targets")
-	}
-	for _, id := range q.Actions {
-		if !slices.ContainsFunc(catalog.Actions, func(a catalog.Action) bool { return a.ID == id }) {
-			return errors.New("unknown action in token grant")
-		}
-	}
-	for _, target := range q.Targets {
-		if !catalog.ValidTokenTarget(q.Actions, target) {
-			return errors.New("invalid target for selected actions")
-		}
-	}
-	return config.WithLockedState(dir, func(s config.State) error {
-		i := slices.IndexFunc(s.Tokens, func(t config.Token) bool { return t.ID == q.ID })
-		if i < 0 || s.Tokens[i].Revoked != nil {
-			return errors.New("unknown or revoked token")
+		if err != nil {
+			return err
 		}
 		t := &s.Tokens[i]
-		if !slices.Equal(t.Actions, q.Actions) || !slices.Equal(t.Targets, q.Targets) {
-			t.Actions, t.Targets = q.Actions, q.Targets
-			s.PolicyVersion++
-			if e := config.Save(dir, s); e != nil {
-				return e
+		if q.Op == "update" {
+			old := *t
+			if err := assignGrants(t, q.Grants, q.Actions, q.Targets); err != nil {
+				return err
 			}
+			// Equal summaries alone do not imply equal permissions.
+			if !slices.Equal(old.Actions, t.Actions) || !slices.EqualFunc(old.EffectiveGrants(), t.EffectiveGrants(), func(a, b config.Grant) bool {
+				return a.Action == b.Action && slices.Equal(a.Targets, b.Targets)
+			}) {
+				if err := config.Save(dir, s); err != nil {
+					return err
+				}
+			}
+			return json.NewEncoder(out).Encode(map[string]any{"updated": true, "id": t.ID, "actions": t.Actions, "targets": t.Targets, "grants": t.EffectiveGrants()})
 		}
-		return json.NewEncoder(out).Encode(map[string]any{"updated": true, "id": t.ID, "actions": t.Actions, "targets": t.Targets})
+		secret := generateToken(t)
+		if err := config.Save(dir, s); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"id": t.ID, "token": secret, "grants": t.EffectiveGrants()})
 	})
 }

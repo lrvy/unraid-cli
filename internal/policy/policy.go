@@ -1,30 +1,48 @@
 package policy
 
 import (
+	"slices"
+
 	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/config"
-	"slices"
 )
 
 type Policy struct{ State config.State }
 
-func (p Policy) Visible(t config.Token, a catalog.Action) bool {
-	return t.Revoked == nil && (t.Actions == nil || slices.Contains(t.Actions, a.ID)) && (t.Targets == nil || len(t.Targets) > 0) && (a.Effect == "read" || p.State.Mode == config.RW && p.State.Domains[a.Domain()] != config.RO)
+// Scope returns the targets for one visible action. Only legacy tokens can
+// have an unrestricted (nil) scope. Resolve their Cartesian product lazily.
+func (p Policy) Scope(t config.Token, a catalog.Action) ([]string, bool) {
+	if t.Revoked != nil || a.Effect != "read" && (p.State.Mode != config.RW || p.State.Domains[a.Domain()] == config.RO) {
+		return nil, false
+	}
+	if t.Grants == nil {
+		return t.Targets, (t.Actions == nil || slices.Contains(t.Actions, a.ID)) && (t.Targets == nil || len(t.Targets) != 0)
+	}
+	i := slices.IndexFunc(t.Grants, func(g config.Grant) bool { return g.Action == a.ID })
+	if i < 0 || len(t.Grants[i].Targets) == 0 {
+		return nil, false
+	}
+	return t.Grants[i].Targets, true
 }
+
+func (p Policy) Visible(t config.Token, a catalog.Action) bool {
+	_, ok := p.Scope(t, a)
+	return ok
+}
+
 func (p Policy) Allowed(t config.Token, a catalog.Action, target string) bool {
-	if target == "*" && t.Targets != nil {
+	targets, ok := p.Scope(t, a)
+	if !ok || target == "*" && targets != nil {
 		return false
 	}
-	if !p.Visible(t, a) {
-		return false
-	}
-	if t.Targets == nil || slices.Contains(t.Targets, target) {
+	if targets == nil || slices.Contains(targets, target) {
 		return true
 	}
 	// Container actions name targets by bare full ID. A token may spell the
 	// same grant as "container:<id>"; both forms authorize that container.
-	return a.Target == "container" && slices.Contains(t.Targets, "container:"+target)
+	return a.Target == "container" && slices.Contains(targets, "container:"+target)
 }
+
 func (p Policy) Command(action, target string, argv []string) bool {
 	var rules [][]string
 	switch action {
