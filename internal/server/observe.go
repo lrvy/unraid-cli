@@ -31,10 +31,10 @@ func observeRun(rec runs.Run) bool {
 }
 
 func missingResults(rec runs.Run) bool {
-	// Always reconcile an abandoned batch, even if its last result was
-	// synced before the final status. A wildcard selector is not a member.
+	// Always reconcile an abandoned batch. The final status can be missing
+	// even with every row saved, and a legacy wildcard gives no member count.
 	return (rec.Status == "pending" || rec.Status == "running") &&
-		(independentMembers(rec.Action) && rec.PolicyVersion != 0 || len(rec.Results) < len(rec.Targets))
+		(independentMembers(rec.Action) || len(rec.Results) < len(rec.DispatchTargets()))
 }
 
 func (s *Server) replyExisting(w http.ResponseWriter, ctx context.Context, a catalog.Action, rec runs.Run) {
@@ -62,10 +62,10 @@ func (s *Server) replyExisting(w http.ResponseWriter, ctx context.Context, a cat
 			}
 			// New batches checkpoint one handoff at a time. Never infer
 			// non-dispatch for that handoff or for legacy receipts.
-			batch := rec.PolicyVersion != 0 && independentMembers(rec.Action)
+			tracksHandoffs := rec.PolicyVersion != 0 && independentMembers(rec.Action)
 			for _, target := range rec.DispatchTargets() {
 				if !observed[target] {
-					rec.Results = append(rec.Results, runs.Result{Target: target, Status: "unknown", NotStarted: batch && target != rec.Dispatching})
+					rec.Results = append(rec.Results, runs.Result{Target: target, Status: "unknown", NotStarted: tracksHandoffs && target != rec.Dispatching})
 				}
 			}
 			rec.Dispatching = ""

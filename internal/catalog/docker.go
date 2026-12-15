@@ -43,7 +43,7 @@ func dockerManagementActions() []Action {
 	add("docker.container.create", "write", "template", props{"target": dockerName, "start": Bool}, []string{"target"}, Schema{}, "Read back created container name, full ID, image, ownership and requested state", "docker_socket", "/boot/config/plugins")
 	containerID := pattern("^[0-9a-f]{64}$")
 	add("docker.container.update", "write", "container", props{"target": containerID}, []string{"target"}, Schema{}, "Verified replacement ID and image; retained the original until state readback", "docker_socket", "/boot/config/plugins")
-	add("docker.container.update_image", "exec", "container", props{"target": containerID, "networks": {Type: "array", Items: &dockerName, MaxItems: 63}}, []string{"target"}, Schema{}, "Verified replacement ID, image and retained network attachments", "docker_socket", "/boot/config/plugins")
+	add("docker.container.update_image", "exec", "container", props{"target": containerID, "networks": {Type: "array", Items: &dockerName, MaxItems: maxExplicitTargets - 1}}, []string{"target"}, Schema{}, "Verified replacement ID, image and retained network attachments", "docker_socket", "/boot/config/plugins")
 	serviceFields := props{
 		"target":                pattern("^host$"),
 		"enabled":               Bool,
@@ -81,9 +81,9 @@ func dockerManagementActions() []Action {
 		actions = append(actions, Action{ID: "docker.containers." + verb + "_all", Target: "container", Effect: "write", Input: Object(nil), Output: runSchema(Object(props{"id": pattern("^[0-9a-f]{64}$"), "state": Str, "version": Str, "started_at": Str}, "id", "state", "version")), Evidence: "Revalidated eligible container identities and per-ID Engine state after dispatch", Preflight: true, Requires: []string{"docker_socket"}})
 	}
 	add("docker.containers.update_all", "exec", "container", props{}, nil, Schema{}, "DockerMan cached update candidates and per-container replacement IDs and pinned remote digest", "docker_socket", "/boot/config/plugins")
-	add("docker.containers.rebuild_all", "write", "container", props{"targets": array(pattern("^[0-9a-f]{64}$"), 64)}, nil, Schema{}, "Verify a new container ID, repaired network namespace or stopped fallback, original absence and retained mounts for each stale dependency", "docker_socket", "/boot/config/plugins")
+	add("docker.containers.rebuild_all", "write", "container", props{"targets": array(containerID, maxExplicitTargets)}, nil, Schema{}, "Verify a new container ID, repaired network namespace or stopped fallback, original absence and retained mounts for each stale dependency", "docker_socket", "/boot/config/plugins")
 	// A scoped namespace repair retains its provider grants on the receipt.
-	actions[len(actions)-1].Output.Properties["network_providers"] = array(pattern("^[0-9a-f]{64}$"), 64)
+	actions[len(actions)-1].Output.Properties["network_providers"] = array(containerID, maxExplicitTargets)
 	return actions
 }
 

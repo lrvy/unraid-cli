@@ -159,12 +159,15 @@ func (a Action) Domain() string { d, _, _ := strings.Cut(a.ID, "."); return d }
 
 var Actions = definitions()
 
+// Bound explicit selectors, not the inventory expanded from a wildcard.
+const maxExplicitTargets = 512
+
 // Mutating actions return a run; the native evidence type varies by action.
 func runSchema(evidence Schema) Schema {
 	row := Object(map[string]Schema{"target": Str, "status": Str, "evidence": evidence, "not_started": Bool}, "target", "status")
 	return Object(map[string]Schema{
 		"id": Str, "request_id": Str, "owner": Str, "action": Str, "input_hash": Str,
-		"targets": array(Str, 64), "members": {Type: "array", Items: &Str}, "dispatching": Str,
+		"targets": array(Str, maxExplicitTargets), "members": {Type: "array", Items: &Str}, "dispatching": Str,
 		"policy_version": Number, "status": Str, "created": Str, "results": {Type: "array", Items: &row},
 	}, "id", "request_id", "owner", "action", "input_hash", "targets", "status", "created", "results")
 }
@@ -172,7 +175,7 @@ func runSchema(evidence Schema) Schema {
 func definitions() []Action {
 	id := Schema{Type: "string", Pattern: "^[0-9a-f]{64}$"}
 	single := Object(map[string]Schema{"target": id}, "target")
-	batch := Object(map[string]Schema{"targets": array(id, 64)}, "targets")
+	batch := Object(map[string]Schema{"targets": array(id, maxExplicitTargets)}, "targets")
 	multi := Schema{Type: "object", OneOf: []Schema{single, batch}}
 	container := Object(map[string]Schema{"id": id, "state": Str, "version": Str, "started_at": Str}, "id", "state", "version")
 	logsInput := Object(map[string]Schema{"target": id, "tail": {Type: "integer", Minimum: 1, Maximum: 1000}}, "target")

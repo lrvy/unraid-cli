@@ -22,7 +22,7 @@ func ValidPluginSourceURL(raw, id string) bool {
 }
 
 func softwareBatchAction(id, evidence string) Action {
-	input := Object(map[string]Schema{"targets": array(targetSchema("plugin"), 64)}, "targets")
+	input := Object(map[string]Schema{"targets": array(targetSchema("plugin"), maxExplicitTargets)}, "targets")
 	if id == "software.plugins.remove_selected" {
 		input.Properties["confirm"] = Bool
 		input.Required = append(input.Required, "confirm")

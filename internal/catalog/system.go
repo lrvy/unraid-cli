@@ -212,7 +212,7 @@ func systemManagementActions() []Action {
 	for _, v := range []string{"cancel", "dismiss"} {
 		add("system.tasks."+v, "write", "task", map[string]Schema{}, nil, ref, "Native queue record and cancellation process-group observation")
 	}
-	list = append(list, Action{ID: "system.tasks.clear", Requires: systemRequirements("system.tasks.clear"), Target: "task", Effect: "write", Preflight: true, Input: Object(map[string]Schema{"targets": array(targetSchema("task"), 64)}, "targets"), Output: ref, Evidence: "Absence of each selected terminal task, with separate outcomes"})
+	list = append(list, Action{ID: "system.tasks.clear", Requires: systemRequirements("system.tasks.clear"), Target: "task", Effect: "write", Preflight: true, Input: Object(map[string]Schema{"targets": array(targetSchema("task"), maxExplicitTargets)}, "targets"), Output: ref, Evidence: "Absence of each selected terminal task, with separate outcomes"})
 	return list
 }
 func validateSystemInput(id string, m M) error {
