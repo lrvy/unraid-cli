@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CommunityApplications>
+  <Profile>unraid-cli is a Go CLI plus a NAS-side service for token-scoped remote management of Unraid 7.4.1+: permission-scoped actions, preflight plans, idempotent dispatch and durable receipts. Support and issue reports: https://github.com/lrvy/unraid-cli/issues</Profile>
+  <Icon>https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/icon.png</Icon>
+  <WebPage>https://github.com/lrvy/unraid-cli</WebPage>
+  <Support>https://github.com/lrvy/unraid-cli/issues</Support>
+</CommunityApplications>
