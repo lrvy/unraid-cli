@@ -5,10 +5,135 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-面向 **Unraid 7.4.1+** 的受限 Token 远程管理工具。
+面向 **Unraid 7.4.1+** 的受限 Token 远程管理：**计划 → 应用 → 回执**。
 
-`unraid-cli` 是 Go CLI 和 NAS 本机服务。动作按权限过滤，经过预检、单次派发并记录持久回执；
-不依赖 WebUI。CLI 按令牌权限发现九个业务域中的可用动作。
+Go CLI 加一个 NAS 本机服务。每个动作都按权限限制（令牌写明**能做哪些动作、对哪些目标做**），写操作可先 `--dry-run` 预演，每次派发只执行一次并留下可事后查询的持久回执，不依赖 WebUI。
+
+> **环境要求**
+>
+> - **Unraid 7.4.1 或更高**，**amd64**
+> - 监听地址超出回环时需要 TLS 证书和私钥
+> - 仅从源码构建时需要 Go **1.27**
+
+安装 · 快速开始 · 安全 · 集成 · 文档 · 故障排查
+
+## 安装
+
+在 Unraid 的 **Plugins → Install Plugin** 页面输入发布清单地址即可安装：
+
+```text
+https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg
+```
+
+插件管理器会下载并校验清单指定的包。Community Applications 上架审核中。
+
+本地从源码构建：
+
+```sh
+git clone https://github.com/lrvy/unraid-cli.git
+cd unraid-cli
+make build
+```
+
+输出 `dist/unraid-agent`（NAS 服务 + 本地 Token 管理）和 `dist/unraid-cli`（远程客户端）。
+
+## 快速开始
+
+### 1. 查看服务
+
+默认监听 `127.0.0.1:19443`。把 `tower.local` 换成你的服务器地址。
+
+```bash
+curl --fail --silent --show-error http://tower.local:19443/info
+```
+
+### 2. 签发 Token
+
+签发属于管理员操作，在插件内完成，不在 CLI 里。打开 Unraid WebUI 的
+**Settings → Network Services → UnraidCLI**，在 **Access tokens** 里选允许的动作（和 target），点 **Issue**。密钥只显示一次；复制到私有文件并 `chmod 600`。
+
+也可以在 NAS 命令行本地签发：
+
+```sh
+unraid-agent token issue --actions system.time.get --targets host --out reader.token
+```
+
+同一页面可以**编辑已有 token 的权限**（Edit）、轮换密钥、吊销。
+
+### 3. 读一个东西
+
+```bash
+export URAID="https://tower.local:19443"      # 或 http://127.0.0.1:19443
+export TOKEN=./reader.token
+
+unraid-cli --server "$URAID" --token-file "$TOKEN" actions --domain system
+unraid-cli --server "$URAID" --token-file "$TOKEN" call system.time.get
+```
+
+`actions` 列出这个 token 能看到什么（`--domain`、`--effect read|write|exec`、`--search`、`--write`）。
+`--output json|jsonl|table` 选择输出格式。
+
+### 4. 做一次写操作（先计划，再应用）
+
+```bash
+# 1) 预演：只出计划不执行
+unraid-cli --server "$URAID" --token-file "$TOKEN" --dry-run \
+  call docker.lifecycle.stop --input '{"target":"<完整容器ID>"}'
+
+# 2) 带计划 ID 应用；stderr 会打印请求 UUID
+unraid-cli --server "$URAID" --token-file "$TOKEN" \
+  call docker.lifecycle.stop --input '{"target":"<完整容器ID>"}' --apply
+
+# 3) 之后查回执（重启后仍可查）
+unraid-cli --server "$URAID" --token-file "$TOKEN" run lookup "$REQUEST_ID"
+```
+
+退出码：`0` 成功，`2` 用法/授权/输入被拒，`3` 后端或 agent 错误。诊断信息走 stderr，所以 `stdout | jq` 始终安全。
+
+## 安全与隐私
+
+> [!WARNING]
+> 不要把 agent 端口直接暴露到公网；远程（非回环）监听必须用 TLS。
+
+- **受限 Token**：令牌带「可调用的动作 + 每个动作可触及的 target」（如 `docker.lifecycle.stop` 只对某个容器 ID、`shares.config.get` 只对 `share:media`）。它不能自我扩权；只有插件设置页（本地管理员）能改或签发。
+- **网络上没有管理接口**：签发、编辑、轮换、吊销都在插件本地设置页，agent 的 HTTP/MCP 面不能签发 token。
+- **读写策略**：全局与按域的 `read_only` / `read_write` 叠加在令牌之上；读从不要求 `read_write`。
+- **预检**：每个写操作都有计划（`--dry-run`）；派发按请求 UUID 幂等并留下回执。
+- **敏感路径**：令牌密钥只以 SHA-256 摘要形式存在私有状态目录（`STATE_DIR`，默认 `/mnt/user/appdata/unraid-cli/state`）。
+- **TLS**：设置 `TLS_CERT` 和 `TLS_KEY`；非回环监听在无 TLS 时拒绝启动。
+
+## 集成
+
+| 客户端 | 方式 |
+| --- | --- |
+| `unraid-cli`（CLI） | `--server URL --token-file FILE` —— `actions`、`call`、`plan`、`run lookup` |
+| MCP 客户端（Claude、Cursor…） | Streamable HTTP `POST /mcp`（JSON-RPC 2.0，协议 `2025-11-25`，`Authorization: Bearer <token>`）；工具由 catalog 生成（`unraid_<action_id>`）并按令牌授权过滤 |
+| 普通 HTTP / 脚本 | REST + 生成的 OpenAPI 3.0.3（`/openapi.json`） |
+
+MCP 端点每次请求都重新认证 bearer，维护 `Mcp-Session-Id` 会话；tool 调用与 REST 走同一条 workflow（计划 → 派发 → 回执）。
+
+## 配置
+
+插件设置存在 `/boot/config/plugins/unraid-cli/unraid-cli.cfg`：
+
+| 设置 | 默认 | 用途 |
+| --- | --- | --- |
+| `SERVICE` | `enable` | 设为 `disable` 后开机不启动服务。 |
+| `STATE_DIR` | `/mnt/user/appdata/unraid-cli/state` | 私有状态目录。 |
+| `LISTEN` | `127.0.0.1:19443` | 监听地址；非回环需 TLS。 |
+| `TLS_CERT` | 空 | PEM 证书路径。 |
+| `TLS_KEY` | 空 | PEM 私钥路径。 |
+
+重启：`/etc/rc.d/rc.unraid-cli restart`。日志：`/var/log/unraid-cli.log`。
+WebUI 页面：**Settings → Network Services → UnraidCLI**（endpoint、访问策略、tokens）。
+
+## 故障排查
+
+- **服务** —— `curl http://127.0.0.1:19443/info` 应返回 agent 信息；日志在 `/var/log/unraid-cli.log`。
+- **403 / 调用被拒** —— 令牌缺少该动作或目标、域是 `read_only`，或者写操作没带 `--apply`。
+- **`unknown action`** —— `unraid-cli actions` 查看这个令牌能看见哪些动作。
+- **Docker 容器动作要完整 64 位 hex 容器 ID** —— 可用 `docker.container.list`（host 读）或 Docker 页面查。
+- **报告问题** —— 在 <https://github.com/lrvy/unraid-cli/issues> 提 issue，附动作、回执请求 UUID 和相关日志。
 
 ## 功能与状态
 
@@ -204,129 +329,6 @@ Agent 是一个 HTTPS 控制面。客户端不直接调用 Docker、libvirt 或�
 图中展示了使用 TLS 代理、WAF 和可选隧道的远程部署。开发客机使用回环端点。
 
 ![Unraid SNI 入口拓扑](docs/diagrams/07-unraid-sni-topology.svg)
-
-## 环境要求
-
-- Unraid **7.4.1 或更高版本**
-- Linux **amd64**
-- 从源码构建需要 Go **1.27**
-- 远程访问需要 TLS 证书和私钥
-
-## 安装
-
-首个版本发布后，打开 Unraid 的 **Plugins → Install Plugin**，输入以下发布清单地址。插件管理器会下载并校验清单指定的软件包。
-
-```text
-https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg
-```
-
-本地开发时可以从源码构建。
-
-```sh
-git clone https://github.com/lrvy/unraid-cli.git
-cd unraid-cli
-make build
-```
-
-输出：
-
-- `dist/unraid-agent`：NAS 服务和本地 Token 管理
-- `dist/unraid-cli`：远程客户端
-
-## 快速开始
-
-在隔离的 Unraid 测试主机上新开一个 Bash，在仓库目录中依次运行下面的命令。使用 `make build` 生成的 Linux/amd64 程序，也可以把 `UNRAID_BIN_DIR` 设为同时包含两个程序的目录。示例新建私有状态目录，用一天有效的 TLS 证书在回环地址启动独立 Agent。如果 19449 端口已被占用，请先设置 `QUICKSTART_PORT`。
-
-```bash
-set -eu
-umask 077
-bin=${UNRAID_BIN_DIR:-"$PWD/dist"}
-lab=$(mktemp -d)
-port=${QUICKSTART_PORT:-19449}
-agent="https://127.0.0.1:$port"
-pid=
-cleanup() {
-  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
-  rm -rf -- "$lab"
-}
-trap cleanup EXIT
-admin() { "$bin/unraid-agent" --state-dir "$lab/state" "$@"; }
-client() {
-  local token=$1
-  shift
-  SSL_CERT_FILE="$lab/cert.pem" "$bin/unraid-cli" --server "$agent" --token-file "$token" --json "$@"
-}
-reader=$(admin token issue --actions system.time.get --targets host --out "$lab/reader.token")
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config /dev/null -subj /CN=quickstart \
-  -addext 'subjectAltName=IP:127.0.0.1' -keyout "$lab/key.pem" -out "$lab/cert.pem" 2>"$lab/openssl.log"
-"$bin/unraid-agent" --state-dir "$lab/state" --adapters native --listen "127.0.0.1:$port" \
-  --tls-cert "$lab/cert.pem" --tls-key "$lab/key.pem" >"$lab/agent.log" 2>&1 &
-pid=$!
-for i in {1..50}; do
-  if client "$lab/reader.token" info >/dev/null 2>&1; then break; fi
-  kill -0 "$pid"
-  sleep 0.2
-done
-```
-
-读取令牌可以查看授权的工作流并查询主机时间。这个首次查询只需上一步签发的令牌，可直接在原版系统运行。
-
-```bash
-client "$lab/reader.token" info
-client "$lab/reader.token" workflows
-client "$lab/reader.token" call system.time.get
-```
-
-写入示例会停止一个容器。请选择可以停止的一次性测试容器，默认名称为 `cli-test`，可通过 `QUICKSTART_CONTAINER` 更换。操作令牌只能检查和停止这个完整容器 ID。两条命令都输出 JSON，停止命令还会把标准错误中的请求 UUID 保存到文件。
-
-```bash
-container=${QUICKSTART_CONTAINER:-cli-test}
-id=$(docker inspect --type container --format '{{if .State.Running}}{{.Id}}{{end}}' "$container")
-[[ $id =~ ^[0-9a-f]{64}$ ]]
-admin policy set --only-write-domain docker >/dev/null
-operator=$(admin token issue --actions docker.inspect.get,docker.lifecycle.stop \
-  --targets "$id" --out "$lab/operator.token")
-op() { client "$lab/operator.token" "$@"; }
-input=$(printf '{"target":"%s"}' "$id")
-op call docker.inspect.get --input "$input"
-op call docker.lifecycle.stop --input "$input" --apply 2>"$lab/request.id"
-```
-
-用请求 UUID 回查回执，再带上同一 UUID 和相同输入重试停止操作。两条命令都返回原来的运行 ID。
-
-```bash
-request=$(cat "$lab/request.id")
-op run lookup "$request"
-op call docker.lifecycle.stop --input "$input" --apply --request-id "$request" 2>"$lab/replay.id"
-```
-
-撤销两个令牌，并恢复只读策略。
-
-```bash
-admin token revoke "$operator"
-admin token revoke "$reader"
-admin policy set --global read_only >/dev/null
-```
-
-退出示例 Bash 后，独立 Agent 会停止，临时状态、密钥和令牌会被删除。所选容器保持停止状态。
-
-```bash
-exit
-```
-
-## 配置
-
-插件配置位于 `/boot/config/plugins/unraid-cli/unraid-cli.cfg`：
-
-| 配置项 | 默认值 | 用途 |
-| --- | --- | --- |
-| `SERVICE` | `enable` | 设为 `disable` 可停止随启动运行。 |
-| `STATE_DIR` | `/mnt/user/appdata/unraid-cli/state` | 私有状态目录。 |
-| `LISTEN` | `127.0.0.1:9443` | HTTP 监听地址；远程地址必须配置 TLS。 |
-| `TLS_CERT` | 空 | PEM 证书路径。 |
-| `TLS_KEY` | 空 | PEM 私钥路径。 |
-
-修改后执行 `/etc/rc.d/rc.unraid-cli restart`。日志在 `/var/log/unraid-cli.log`。
 
 ## 高级工作流与本地策略
 

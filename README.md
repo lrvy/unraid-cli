@@ -5,11 +5,166 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Token-scoped remote management for **Unraid 7.4.1+**.
+A Go CLI plus a NAS-side service that manages **Unraid 7.4.1+** over a scoped
+token: plan → apply → receipt.
 
-`unraid-cli` is a Go CLI plus a NAS-side service. Actions are permission-scoped,
-preflighted, dispatched once and recorded in durable receipts; no WebUI
-dependency. The CLI discovers the actions available to its token across nine domains.
+Every action is permission-scoped (a token lists the actions **and the targets
+it may use**), mutations can be previewed with `--dry-run`, each write is
+dispatched once and recorded in a durable receipt you can look up later, and
+there is no WebUI dependency.
+
+> **Requirements**
+>
+> - Unraid **7.4.1 or newer** on an **amd64** server
+> - A TLS certificate and key if the agent listens beyond loopback
+> - Go **1.27** only for source builds
+
+Install · Quick start · Security · Integrations · Documentation · Troubleshooting
+
+## Installation
+
+Install the plugin from the Unraid **Plugins → Install Plugin** page with the
+release manifest URL:
+
+```text
+https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg
+```
+
+The plugin manager downloads and verifies the package named in that manifest.
+Community Applications listing is pending review.
+
+For a local build from source:
+
+```sh
+git clone https://github.com/lrvy/unraid-cli.git
+cd unraid-cli
+make build
+```
+
+Outputs `dist/unraid-agent` (the NAS service and local token administration)
+and `dist/unraid-cli` (the remote client).
+
+## Quick start
+
+### 1. Check the service
+
+The agent listens on `127.0.0.1:19443` by default. Replace `tower.local` with
+your server address.
+
+```bash
+curl --fail --silent --show-error http://tower.local:19443/info
+```
+
+### 2. Issue a token
+
+Token issuance is an administrator operation and lives in the plugin, not in
+the CLI. Open **Settings → Network Services → UnraidCLI** in the Unraid WebUI,
+use the **Access tokens** section, pick the allowed actions (and targets), and
+click **Issue**. The secret is shown once; copy it into a private file with
+`chmod 600`.
+
+From the NAS shell you can also issue locally:
+
+```sh
+unraid-agent token issue --actions system.time.get --targets host --out reader.token
+```
+
+The same page lets you **edit an existing token's grants** (Edit), rotate its
+secret, or revoke it.
+
+### 3. Read something
+
+```bash
+export URAID="https://tower.local:19443"      # or http://127.0.0.1:19443
+export TOKEN=./reader.token
+
+unraid-cli --server "$URAID" --token-file "$TOKEN" actions --domain system
+unraid-cli --server "$URAID" --token-file "$TOKEN" call system.time.get
+```
+
+`actions` lists what this token can reach (`--domain`, `--effect read|write|exec`,
+`--search`, `--write`). `--output json|jsonl|table` selects the format.
+
+### 4. Make a change (plan first, then apply)
+
+```bash
+# 1) preview: plan without applying
+unraid-cli --server "$URAID" --token-file "$TOKEN" --dry-run \
+  call docker.lifecycle.stop --input '{"target":"<full-container-id>"}'
+
+# 2) apply with the plan id; save the request UUID printed on stderr
+unraid-cli --server "$URAID" --token-file "$TOKEN" \
+  call docker.lifecycle.stop --input '{"target":"<full-container-id>"}' --apply
+
+# 3) look the receipt up later (works after a restart)
+unraid-cli --server "$URAID" --token-file "$TOKEN" run lookup "$REQUEST_ID"
+```
+
+Exit codes: `0` success, `2` usage/authorization/input refused, `3` backend or
+agent error. Diagnostics go to stderr, so `stdout | jq` is always safe.
+
+## Security and privacy
+
+> [!WARNING]
+> Do not expose the agent port to the internet without a reverse proxy that
+> enforces TLS. Remote (non-loopback) listeners require TLS.
+
+- **Scoped tokens.** A token carries the actions it may call, each with the
+  targets it may touch (for example `docker.lifecycle.stop` on one container
+  ID, `shares.config.get` on `share:media`). It cannot widen itself; only the
+  plugin settings page (local admin) can change or issue grants.
+- **No admin over the network.** Issue, edit, rotate and revoke live in the
+  plugin's local settings page. The agent's HTTP/MCP surface cannot mint tokens.
+- **Read/write policy.** Global and per-domain `read_only` / `read_write` gates
+  apply on top of the token; reads never require `read_write`.
+- **Preflight.** Every write has a plan (`--dry-run`); dispatch is idempotent
+  by request UUID and recorded in a receipt.
+- **Sensitive paths.** Token secrets are stored only as SHA-256 digests in the
+  private state directory (`STATE_DIR`, default
+  `/mnt/user/appdata/unraid-cli/state`).
+- **TLS.** Set `TLS_CERT` and `TLS_KEY`; non-loopback listeners refuse to start
+  without them.
+
+## Integrations
+
+| Client | How |
+| --- | --- |
+| `unraid-cli` (CLI) | `--server URL --token-file FILE` — `actions`, `call`, `plan`, `run lookup` |
+| MCP clients (Claude, Cursor, …) | Streamable HTTP at `POST /mcp` (JSON-RPC 2.0, protocol `2025-11-25`, `Authorization: Bearer <token>`); tools are generated from the catalog (`unraid_<action_id>`) and gated by the token's grants |
+| Plain HTTP / scripts | REST + generated OpenAPI 3.0.3 at `/openapi.json` |
+
+The MCP endpoint re-authenticates the bearer on every request, keeps an
+`Mcp-Session-Id` session, and a tool call runs through the same workflow
+(plan → dispatch → receipt) as the REST API.
+
+## Configuration
+
+Plugin settings live in `/boot/config/plugins/unraid-cli/unraid-cli.cfg`:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `SERVICE` | `enable` | Set to `disable` to stop the service at boot. |
+| `STATE_DIR` | `/mnt/user/appdata/unraid-cli/state` | Private state directory. |
+| `LISTEN` | `127.0.0.1:19443` | Listener; remote addresses require TLS. |
+| `TLS_CERT` | empty | PEM certificate path. |
+| `TLS_KEY` | empty | PEM private-key path. |
+
+Restart with `/etc/rc.d/rc.unraid-cli restart`. The log is at
+`/var/log/unraid-cli.log`. The WebUI page is **Settings → Network Services →
+UnraidCLI** (endpoint, access policy, tokens).
+
+## Troubleshooting
+
+- **Service** — `curl http://127.0.0.1:19443/info` should return agent info; the
+  log is `/var/log/unraid-cli.log`.
+- **403 / refused call** — the token lacks the action or the target, the
+  domain is `read_only`, or the write needs `--apply`.
+- **`unknown action`** — `unraid-cli actions` lists what this token may see.
+- **Docker container actions need the full 64-hex container ID** — discover it
+  via `docker.container.list` (host read) or the Docker page.
+- **Report a problem** — open an issue at
+  <https://github.com/lrvy/unraid-cli/issues> with the action, the receipt
+  request UUID and the relevant log lines.
 
 ## Features and status
 
@@ -206,140 +361,6 @@ The diagram shows a remote deployment with a TLS proxy, a WAF and an optional tu
 
 ![Unraid SNI ingress topology](docs/diagrams/07-unraid-sni-topology.svg)
 
-## Requirements
-
-- Unraid **7.4.1 or newer**
-- Linux **amd64**
-- Go **1.27** for source builds
-- TLS certificate and key for remote access
-
-## Install
-
-After the first release is published, open **Plugins → Install Plugin** in Unraid and enter the release manifest URL. The plugin manager downloads and verifies the package named in that manifest.
-
-```text
-https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg
-```
-
-For a local development build, run the following commands.
-
-```sh
-git clone https://github.com/lrvy/unraid-cli.git
-cd unraid-cli
-make build
-```
-
-Outputs:
-
-- `dist/unraid-agent` — NAS service and local token administration
-- `dist/unraid-cli` — remote client
-
-## Quick start
-
-In a fresh Bash shell on the isolated Unraid test host, run these blocks in order from the checkout. Use the Linux/amd64 binaries from `make build`, or set `UNRAID_BIN_DIR` to the directory containing both binaries. This example starts a private Agent on loopback with a one-day TLS certificate and a new state directory. Set `QUICKSTART_PORT` if port 19449 is already in use.
-
-```bash
-set -eu
-umask 077
-bin=${UNRAID_BIN_DIR:-"$PWD/dist"}
-lab=$(mktemp -d)
-port=${QUICKSTART_PORT:-19449}
-agent="https://127.0.0.1:$port"
-pid=
-cleanup() {
-  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
-  rm -rf -- "$lab"
-}
-trap cleanup EXIT
-admin() { "$bin/unraid-agent" --state-dir "$lab/state" "$@"; }
-client() {
-  local token=$1
-  shift
-  SSL_CERT_FILE="$lab/cert.pem" "$bin/unraid-cli" --server "$agent" --token-file "$token" --json "$@"
-}
-reader=$(admin token issue --actions system.time.get --targets host --out "$lab/reader.token")
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config /dev/null -subj /CN=quickstart \
-  -addext 'subjectAltName=IP:127.0.0.1' -keyout "$lab/key.pem" -out "$lab/cert.pem" 2>"$lab/openssl.log"
-"$bin/unraid-agent" --state-dir "$lab/state" --adapters native --listen "127.0.0.1:$port" \
-  --tls-cert "$lab/cert.pem" --tls-key "$lab/key.pem" >"$lab/agent.log" 2>&1 &
-pid=$!
-for i in {1..50}; do
-  if client "$lab/reader.token" info >/dev/null 2>&1; then break; fi
-  kill -0 "$pid"
-  sleep 0.2
-done
-```
-
-The reader can discover its workflows and read the host clock. This first query works with the stock setup and requires only the reader token.
-
-```bash
-client "$lab/reader.token" info
-client "$lab/reader.token" workflows
-client "$lab/reader.token" actions --domain system
-client "$lab/reader.token" call system.time.get
-client "$lab/reader.token" --output table call system.time.get
-```
-
-`actions` lists the catalog the agent exposes to this token (`--domain`,
-`--effect read|write|exec`, `--search`, `--write`). `--output` selects the
-stdout format: `json` (default), `jsonl` (one object per line) or `table`
-(objects print as `KEY VALUE` lines, arrays of objects as columns). Diagnostics
-and the request UUID stay on stderr, so `stdout | jq` is always safe. Mutations
-support `--dry-run` to create the plan without applying it. Exit codes: `0`
-success, `2` usage/authorization/input refused, `3` backend or agent error.
-
-For the write example, choose a running disposable container that you intend to stop. Its default name is `cli-test`. Set `QUICKSTART_CONTAINER` to choose another. The operator can inspect and stop only the selected full container ID. Both commands print JSON. The stop command also saves its request UUID from stderr.
-
-```bash
-container=${QUICKSTART_CONTAINER:-cli-test}
-id=$(docker inspect --type container --format '{{if .State.Running}}{{.Id}}{{end}}' "$container")
-[[ $id =~ ^[0-9a-f]{64}$ ]]
-admin policy set --only-write-domain docker >/dev/null
-operator=$(admin token issue --actions docker.inspect.get,docker.lifecycle.stop \
-  --targets "$id" --out "$lab/operator.token")
-op() { client "$lab/operator.token" "$@"; }
-input=$(printf '{"target":"%s"}' "$id")
-op call docker.inspect.get --input "$input"
-op call docker.lifecycle.stop --input "$input" --apply 2>"$lab/request.id"
-```
-
-Look up the receipt, then resubmit the original stop with the saved UUID. Both commands return the original run ID.
-
-```bash
-request=$(cat "$lab/request.id")
-op run lookup "$request"
-op call docker.lifecycle.stop --input "$input" --apply --request-id "$request" 2>"$lab/replay.id"
-```
-
-Revoke both tokens and restore the read-only policy.
-
-```bash
-admin token revoke "$operator"
-admin token revoke "$reader"
-admin policy set --global read_only >/dev/null
-```
-
-Exit the example shell to stop its Agent and remove its temporary state, keys and tokens. The selected container stays stopped.
-
-```bash
-exit
-```
-
-## Configuration
-
-Plugin settings live in `/boot/config/plugins/unraid-cli/unraid-cli.cfg`:
-
-| Setting | Default | Purpose |
-| --- | --- | --- |
-| `SERVICE` | `enable` | Set to `disable` to stop the service at boot. |
-| `STATE_DIR` | `/mnt/user/appdata/unraid-cli/state` | Private state directory. |
-| `LISTEN` | `127.0.0.1:19443` | HTTP listener; remote addresses require TLS. |
-| `TLS_CERT` | empty | PEM certificate path. |
-| `TLS_KEY` | empty | PEM private-key path. |
-
-Restart with `/etc/rc.d/rc.unraid-cli restart`. The log is at
-`/var/log/unraid-cli.log`.
-
 ## Advanced workflows and local policy
 
 These examples use an agent URL in `AGENT_URL` and a private token file in `TOKEN_FILE`. Select a token with grants for the action and its targets. Each write also requires its domain to be writable.
@@ -386,8 +407,10 @@ this build; each names the reason so a consumer can plan around it.
   (`floor`, `critical`) and flags as words (`autotrim: on|off`,
   `user_shares: yes|no`). Typing them at the API and translating inside the
   adapter is a breaking change held for 0.2.
-- **No MCP server yet.** Every action ships `operationId`, `summary` and
-  `x-mcp` hints, so a stdio bridge is a thin adapter; it is not packaged.
+- **MCP is served over Streamable HTTP at `/mcp`** (JSON-RPC 2.0, protocol
+  `2025-11-25`, session + per-request bearer re-auth; tools generated from the
+  catalog and gated by the token's grants). A stdio adapter is not packaged;
+  a client-side bridge is possible but not shipped.
 - **`credential put` keeps one opaque field.** `{kind, value}` is accepted and
   validated, but the vault still stores a single string; a typed per-kind store
   is planned.

@@ -24,6 +24,17 @@
     if (!res.ok || result.error) throw new Error(result.error || 'Settings request failed.');
     return result;
   }
+  function editGrants(token) {
+    const actions = window.prompt('Allowed actions (comma separated)', (token.actions || []).join(', '));
+    if (actions === null) return;
+    const targets = window.prompt('Allowed targets (one per line)', (token.targets || []).join('\n'));
+    if (targets === null) return;
+    act({
+      op: 'update', id: token.id,
+      actions: actions.split(',').map(s => s.trim()).filter(Boolean),
+      targets: targets.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+    });
+  }
   function tokenTable(tokens) {
     const table = document.createElement('table');
     const head = table.createTHead().insertRow();
@@ -36,13 +47,19 @@
         row.insertCell().textContent = text;
       }
       const buttons = row.insertCell();
-      if (!token.revoked) for (const op of ['rotate','revoke']) {
-        const button = make('button', op === 'rotate' ? 'Rotate' : 'Revoke');
-        button.type = 'button';
-        button.onclick = () => {
-          if (window.confirm(button.textContent + ' the token "' + (token.label || token.id) + '"?')) act({op, id:token.id});
-        };
-        buttons.append(button);
+      if (!token.revoked) {
+        const edit = make('button', 'Edit');
+        edit.type = 'button';
+        edit.onclick = () => editGrants(token);
+        buttons.append(edit);
+        for (const op of ['rotate','revoke']) {
+          const button = make('button', op === 'rotate' ? 'Rotate' : 'Revoke');
+          button.type = 'button';
+          button.onclick = () => {
+            if (window.confirm(button.textContent + ' the token "' + (token.label || token.id) + '"?')) act({op, id:token.id});
+          };
+          buttons.append(button);
+        }
       }
     }
     el('tokens').replaceChildren(tokens.length ? table : make('p', 'No tokens issued.'));
