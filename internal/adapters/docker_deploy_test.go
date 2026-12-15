@@ -223,8 +223,8 @@ func TestDockerDeploymentPreservesOriginalOnFailure(t *testing.T) {
 	if e != nil || rows[id.Ref].State.Status != "running" {
 		t.Fatal(id, e)
 	}
-	if _, e = d.DeploymentVersion(ctx, create, name); e == nil {
-		t.Fatal("plan accepted existing name")
+	if _, e = d.DeploymentVersion(ctx, create, name); !errors.Is(e, ErrContainerExists) {
+		t.Fatalf("plan for existing name returned %v, want ErrContainerExists", e)
 	}
 	update := "docker.container.update"
 	grant := WithGrant(ctx, update, []string{id.Ref})

@@ -203,6 +203,10 @@ func (s *Server) createPlan(w http.ResponseWriter, ctx context.Context, op opera
 			fail(w, 409, "invalid_state", e.Error())
 			return
 		}
+		if errors.Is(e, adapters.ErrContainerExists) {
+			fail(w, 409, "container_exists", e.Error())
+			return
+		}
 		if e != nil || v == "" {
 			// Keep the adapter's own diagnosis: a bare "cannot inspect target"
 			// cannot distinguish a missing dependency from a state mismatch.

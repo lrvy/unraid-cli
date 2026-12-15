@@ -24,6 +24,10 @@ const imageUpdateAction = "docker.container.update_image"
 // match the container's actual endpoints. Callers must not expose network names.
 var ErrImageNetworkScope = errors.New("image update network scope mismatch")
 
+// ErrContainerExists means a create was planned for a container name that is
+// already in use. Callers map it to a conflict instead of a backend failure.
+var ErrContainerExists = errors.New("container name already exists")
+
 const deploymentLabel = "io.github.lrvy.unraid-cli.template"
 
 type deployedContainer struct {
@@ -233,7 +237,9 @@ func (d *Docker) deployment(ctx context.Context, action, target string) (deployS
 		if fullContainerID.MatchString(name) {
 			return s, errTarget
 		}
-		if _, e = d.findDeployment(ctx, name); !errors.Is(e, errEngineAbsent) {
+		if _, e = d.findDeployment(ctx, name); e == nil {
+			return s, ErrContainerExists
+		} else if !errors.Is(e, errEngineAbsent) {
 			return s, errTarget
 		}
 	}

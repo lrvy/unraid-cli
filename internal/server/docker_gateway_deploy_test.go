@@ -287,3 +287,36 @@ func TestDockerGatewayServiceSettings(t *testing.T) {
 		t.Fatalf("unexpected native settings after request replay: %v (writes=%d)", d.settings, d.writes)
 	}
 }
+
+// A create plan for a name a container already uses must be refused as a
+// conflict, not a backend 502 carrying the adapter's generic target error.
+func TestDockerGatewayCreateExistingNameConflict(t *testing.T) {
+	const name, repo = "hindsight-eval", "fixture:stable"
+	image := "sha256:" + second
+	d, root := newGatewayDocker(t, func(w http.ResponseWriter, r *http.Request) {
+		out := json.NewEncoder(w)
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/images/"+repo+"/json":
+			_ = out.Encode(M{"Id": image, "RepoTags": []string{repo}, "RepoDigests": []string{"fixture@" + image}})
+		case r.Method == "GET" && r.URL.Path == "/containers/"+name+"/json":
+			_ = out.Encode(M{"Id": first, "Name": "/" + name, "Image": image, "State": M{"Status": "running"}})
+		default:
+			t.Errorf("unexpected Engine request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	templateDir := filepath.Join(root, "boot/config/plugins/dockerMan/templates-user")
+	if err := os.MkdirAll(templateDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("<Container version=\"2\"><Name>" + name + "</Name><Repository>" + repo + "</Repository><Network>none</Network></Container>")
+	if err := os.WriteFile(filepath.Join(templateDir, "my-"+name+".xml"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := newDockerGatewayHarness(t, d, "template:"+name)
+	planPath, _, _ := gatewayDockerPaths("docker.container.create")
+	got := check(t, h.req("POST", planPath, h.admin, "", M{"action": "create", "input": M{"target": name, "start": true}}), 409)
+	if got["code"] != "container_exists" || got["message"] != "container name already exists" {
+		t.Fatalf("unexpected conflict body: %v", got)
+	}
+}
