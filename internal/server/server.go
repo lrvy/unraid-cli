@@ -29,17 +29,19 @@ type M = map[string]any
 type Server struct {
 	Dir, Version string
 	adapters.Adapters
-	Now       func() time.Time
-	TTL       time.Duration
-	registry  *capabilities.Registry
-	resolver  *backends.Resolver
-	plans     plans.Store
-	runs      runs.Store
-	artifacts artifacts.Store
-	mux       *http.ServeMux
-	dispatch  sync.Mutex
-	issued    issuedKeyStore
-	vault     vault
+	Now         func() time.Time
+	TTL         time.Duration
+	registry    *capabilities.Registry
+	resolver    *backends.Resolver
+	plans       plans.Store
+	runs        runs.Store
+	artifacts   artifacts.Store
+	mux         *http.ServeMux
+	dispatch    sync.Mutex
+	issued      issuedKeyStore
+	vault       vault
+	mcpSessions mcpSessions
+	mcpTools    map[string]string
 }
 
 func New(dir, version string, d adapters.DockerAPI, x adapters.Execer) (*Server, error) {
@@ -52,8 +54,13 @@ func NewWithBackends(dir, version string, a adapters.Adapters, registry *capabil
 	if e := config.Init(dir); e != nil {
 		return nil, e
 	}
+	tools, err := indexMCPTools(catalog.Actions)
+	if err != nil {
+		return nil, err
+	}
 	registry.Snapshot(context.Background())
 	s := &Server{registry: registry, resolver: resolver, Dir: dir, Version: version, Adapters: a, Now: time.Now, TTL: 300 * time.Second, plans: plans.Store{Dir: dir}, runs: runs.Store{Dir: dir}, artifacts: artifacts.Store{Dir: dir}, mux: http.NewServeMux()}
+	s.mcpTools = tools
 	s.artifacts.RestoreFlash(s.Now)
 	if err := s.recoverOSCancellations(context.Background()); err != nil {
 		return nil, err
@@ -62,6 +69,9 @@ func NewWithBackends(dir, version string, a adapters.Adapters, registry *capabil
 	return s, nil
 }
 func (s *Server) routes() {
+	for _, method := range []string{"POST", "GET", "DELETE"} {
+		s.mux.HandleFunc(method+" /mcp", s.mcp)
+	}
 	for _, p := range []string{"/info", "/domains", "/workflows", "/workflows/{wf}", "/openapi.json"} {
 		s.mux.HandleFunc("GET "+base+p, s.discovery)
 	}
@@ -103,11 +113,19 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*http.Req
 	}
 	ctx, ok := auth.Authenticate(r, state)
 	if !ok {
+		if r.URL.Path == "/mcp" && r.Header.Get(mcpSessionHeader) != "" {
+			s.mcpSessions.invalidate(r.Header.Get(mcpSessionHeader), state)
+		}
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		fail(w, 401, "unauthorized", "valid bearer token required")
 		return nil, false
 	}
-	return r.WithContext(ctx), true
+	r = r.WithContext(ctx)
+	if r.URL.Path == "/mcp" {
+		// Repeat the session binding on the workflow's in-lock rechecks too.
+		return s.bindMCPSession(w, r)
+	}
+	return r, true
 }
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -157,15 +175,13 @@ func permitted(sub auth.Subject, a catalog.Action, targets []string) bool {
 	}
 	return true
 }
-func (s *Server) discovery(w http.ResponseWriter, r *http.Request) {
-	sub := auth.From(r.Context())
-	snap := s.registry.Snapshot(r.Context())
+
+// visibleActions is the shared OpenAPI and MCP projection, including scoped
+// schema variants and the capabilities of the currently selected backends.
+func (s *Server) visibleActions(sub auth.Subject, snap capabilities.Snapshot) []catalog.Action {
 	var actions []catalog.Action
-	work := map[string][]catalog.Action{}
-	var domains []string
-	var workflows []string
+	p := policy.Policy{State: sub.State}
 	for _, a := range catalog.Actions {
-		p := policy.Policy{State: sub.State}
 		if !p.Visible(sub.Token, a) {
 			continue
 		}
@@ -204,6 +220,18 @@ func (s *Server) discovery(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		actions = append(actions, a)
+	}
+	return actions
+}
+
+func (s *Server) discovery(w http.ResponseWriter, r *http.Request) {
+	sub := auth.From(r.Context())
+	snap := s.registry.Snapshot(r.Context())
+	actions := s.visibleActions(sub, snap)
+	work := map[string][]catalog.Action{}
+	var domains []string
+	var workflows []string
+	for _, a := range actions {
 		wf := a.Workflow()
 		if work[wf] == nil {
 			workflows = append(workflows, wf)

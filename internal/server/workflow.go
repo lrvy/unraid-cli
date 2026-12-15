@@ -21,18 +21,21 @@ type envelope struct {
 	Plan   string `json:"plan"`
 }
 
-// dispatch serializes preflight and dispatch across the single local agent.
-// Parse outside the lock; reload authorization inside it in case a token or
-// policy changed while the caller was waiting for an earlier write to finish.
 func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
 	var body envelope
 	if !decode(w, r, &body) {
 		return
 	}
+	s.runWorkflow(w, r, r.PathValue("wf"), r.PathValue("action"), body)
+}
+
+// dispatch serializes preflight and dispatch across the single local agent.
+// Parse outside the lock; reload authorization inside it in case a token or
+// policy changed while the caller was waiting for an earlier write to finish.
+func (s *Server) runWorkflow(w http.ResponseWriter, r *http.Request, workflow, name string, body envelope) {
 	// The run lease serializes retries, and VirtIO also holds a per-image
 	// lease. Keep the gateway available for transfer status and cancellation.
-	workflow := r.PathValue("wf")
-	concurrentDownload := r.PathValue("action") == "download" && (workflow == "storage.flash.backup" || workflow == "vm.virtio")
+	concurrentDownload := name == "download" && (workflow == "storage.flash.backup" || workflow == "vm.virtio")
 	if !concurrentDownload {
 		s.dispatch.Lock()
 		defer s.dispatch.Unlock()
@@ -41,7 +44,6 @@ func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name := r.PathValue("action")
 	planning := name == ""
 	if planning {
 		name = body.Action
@@ -49,7 +51,7 @@ func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	a, ok := catalog.Find(r.PathValue("wf"), name)
+	a, ok := catalog.Find(workflow, name)
 	if !ok {
 		fail(w, 404, "not_found", "unknown action")
 		return
