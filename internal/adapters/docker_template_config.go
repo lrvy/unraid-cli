@@ -123,9 +123,38 @@ func (t userTemplate) engineConfig(body, host map[string]json.RawMessage, labels
 	if exposed == nil {
 		exposed = map[string]struct{}{}
 	}
+	var binds []string
+	if b := host["Binds"]; b != nil && json.Unmarshal(b, &binds) != nil {
+		return errTarget
+	}
+	var devices []templateEngineDevice
+	if b := host["Devices"]; b != nil && json.Unmarshal(b, &devices) != nil {
+		return errTarget
+	}
+	if t.ExtraParams != nil {
+		// The rebuild path consumes a typed `--net=container:<peer>` option as
+		// the namespace selector, not a restart policy. Only a restart flag
+		// reaches the Engine RestartPolicy here.
+		if rebuildNetworkOption(*t.ExtraParams) == "" {
+			policy, err := templateRestartPolicy(*t.ExtraParams)
+			if err != nil {
+				return err
+			}
+			host["RestartPolicy"], _ = json.Marshal(policy)
+		}
+	}
+	if t.PostArgs != nil {
+		cmd, err := templateCommand(*t.PostArgs)
+		if err != nil {
+			return err
+		}
+		body["Cmd"] = cmd
+	}
 	seen := map[string]bool{}
 	ports := false
 	envs := false
+	mounts := false
+	devicesSet := false
 	for _, cfg := range t.Configuration {
 		value := cfg.Value
 		if value == "" {
@@ -176,16 +205,56 @@ func (t userTemplate) engineConfig(body, host map[string]json.RawMessage, labels
 				return errTarget
 			}
 			// DockerMan publishes Port entries only for bridge networking.
+			// Host networking never binds a port; docker run ignores -p there.
 			if t.Network == "none" {
 				continue
 			}
 			name := strconv.FormatUint(port, 10) + "/" + mode
 			exposed[name] = struct{}{}
+			if t.Network == "host" {
+				continue
+			}
 			bindings[name] = []map[string]string{{"HostIp": "", "HostPort": strconv.FormatUint(hp, 10)}}
 			ports = true
+		case "path":
+			mode := strings.ToLower(cfg.Mode)
+			if mode == "" {
+				mode = "rw"
+			}
+			if mode != "rw" && mode != "ro" || !templateMountPath(cfg.Target) || !templateMountPath(value) {
+				return errTarget
+			}
+			binds = append(binds, value+":"+cfg.Target+":"+mode)
+			mounts = true
+		case "device":
+			mode := strings.ToLower(cfg.Mode)
+			if mode == "" {
+				mode = "rwm"
+			}
+			if mode != "r" && mode != "w" && mode != "rw" && mode != "m" && mode != "rwm" || !templateDevicePath(cfg.Target) {
+				return errTarget
+			}
+			hostPath := value
+			if mapped, containerPath, perm, ok := parseDeviceMapping(value); ok {
+				if !templateDevicePath(containerPath) || perm != "" && perm != "r" && perm != "w" && perm != "rw" && perm != "m" && perm != "rwm" {
+					return errTarget
+				}
+				hostPath = mapped
+			}
+			if !templateDevicePath(hostPath) {
+				return errTarget
+			}
+			devices = append(devices, templateEngineDevice{PathOnHost: hostPath, PathInContainer: cfg.Target, CgroupPermissions: mode})
+			devicesSet = true
 		default:
 			return errors.New("unsupported DockerMan configuration entry")
 		}
+	}
+	if mounts {
+		host["Binds"], _ = json.Marshal(binds)
+	}
+	if devicesSet {
+		host["Devices"], _ = json.Marshal(devices)
 	}
 	if envs {
 		body["Env"], _ = json.Marshal(env)
@@ -195,4 +264,94 @@ func (t userTemplate) engineConfig(body, host map[string]json.RawMessage, labels
 		host["PortBindings"], _ = json.Marshal(bindings)
 	}
 	return nil
+}
+
+type templateEngineDevice struct {
+	PathOnHost        string `json:"PathOnHost"`
+	PathInContainer   string `json:"PathInContainer"`
+	CgroupPermissions string `json:"CgroupPermissions"`
+}
+
+
+// parseDeviceMapping splits Docker's host[:container[:perm]] device syntax.
+// A mapping must name an absolute container path, so a bare permission suffix
+// like /dev/dri:bad is not accepted as a path.
+func parseDeviceMapping(value string) (hostPath, containerPath, perm string, mapped bool) {
+	first := strings.IndexByte(value, ':')
+	if first < 0 {
+		return value, "", "", false
+	}
+	hostPath = value[:first]
+	rest := value[first+1:]
+	if second := strings.IndexByte(rest, ':'); second >= 0 {
+		return hostPath, rest[:second], rest[second+1:], true
+	}
+	return hostPath, rest, "", true
+}
+
+var templateMountText = regexp.MustCompile(`^/[A-Za-z0-9._+@%/,=~-]{1,1000}$`)
+
+// templateMountPath accepts absolute host/container paths without whitespace,
+// quotes, colons or dot segments, so a bind value cannot smuggle a second
+// mount or a permission suffix.
+func templateMountPath(s string) bool { return templateCleanPath(s) }
+
+func templateDevicePath(s string) bool { return templateCleanPath(s) }
+
+func templateCleanPath(s string) bool {
+	if !templateMountText.MatchString(s) || strings.Contains(s, "//") || strings.HasSuffix(s, "/") {
+		return false
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(s, "/"), "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+var templateRestartNames = map[string]bool{"no": true, "always": true, "unless-stopped": true, "on-failure": true}
+
+// templateRestartPolicy translates the single allowed ExtraParams flag into
+// the typed Engine RestartPolicy. Arbitrary docker flags are not replayed.
+func templateRestartPolicy(extra string) (map[string]any, error) {
+	if extra == "" {
+		return nil, nil
+	}
+	flag, ok := strings.CutPrefix(strings.TrimSpace(extra), "--restart=")
+	if !ok {
+		return nil, errTarget
+	}
+	name, tail, hasTail := strings.Cut(flag, ":")
+	if !templateRestartNames[name] || name == "on-failure" != hasTail && name == "on-failure" {
+		return nil, errTarget
+	}
+	if hasTail {
+		n, err := strconv.Atoi(tail)
+		if err != nil || n < 0 || n > 999999 {
+			return nil, errTarget
+		}
+		return map[string]any{"Name": name, "MaximumRetryCount": n}, nil
+	}
+	return map[string]any{"Name": name, "MaximumRetryCount": 0}, nil
+}
+
+// templateCommand turns DockerMan's PostArgs text into the Engine Cmd array.
+// Whitespace separates arguments the same way the docker CLI does after the
+// image reference; quoting is not interpreted.
+func templateCommand(post string) (json.RawMessage, error) {
+	fields := strings.Fields(post)
+	if len(fields) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	if len(fields) > 128 {
+		return nil, errTarget
+	}
+	for _, f := range fields {
+		if len(f) > 1024 || strings.IndexByte(f, 0) >= 0 {
+			return nil, errTarget
+		}
+	}
+	b, err := json.Marshal(fields)
+	return b, err
 }

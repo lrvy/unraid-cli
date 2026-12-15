@@ -17,10 +17,17 @@ type templateField struct{ tag, kind, target, mode string }
 
 func configField(kind, target, mode string) templateField {
 	kind = strings.ToLower(kind)
-	if kind != "port" {
+	switch kind {
+	case "port":
+		if mode == "" {
+			mode = "tcp"
+		}
+	case "path", "device":
+		// DockerMan records the mount/device mode on the Config element;
+		// it is part of the entry identity used for in-place upserts.
+		mode = strings.ToLower(mode)
+	default:
 		mode = ""
-	} else if mode == "" {
-		mode = "tcp"
 	}
 	return templateField{"Config", kind, target, strings.ToLower(mode)}
 }
@@ -46,12 +53,18 @@ func (v templateValue) element() ([]byte, error) {
 	f := v.field
 	el := templateElement{XMLName: xml.Name{Local: f.tag}, Text: v.value}
 	if f.tag == "Config" {
-		kind := map[string]string{"variable": "Variable", "label": "Label", "port": "Port"}[f.kind]
-		for _, a := range [][2]string{
+		kind := map[string]string{"variable": "Variable", "label": "Label", "port": "Port", "path": "Path", "device": "Device"}[f.kind]
+		attrs := [][2]string{
 			{"Name", f.target}, {"Target", f.target}, {"Default", ""}, {"Mode", f.mode},
 			{"Description", ""}, {"Type", kind}, {"Display", "always"}, {"Required", "false"},
 			{"Mask", strconv.FormatBool(f.kind == "variable")},
-		} {
+		}
+		if f.kind == "path" || f.kind == "device" {
+			// DockerMan writes the selected value into the editable Value,
+			// so an untouched template still materialises the mount.
+			attrs[2][1] = v.value
+		}
+		for _, a := range attrs {
 			el.Attrs = append(el.Attrs, xml.Attr{Name: xml.Name{Local: a[0]}, Value: a[1]})
 		}
 	}
@@ -64,6 +77,7 @@ func templateValues(input map[string]any, secrets map[string]string) ([]template
 	for _, pair := range [][2]string{
 		{"repository", "Repository"}, {"network", "Network"}, {"cpuset", "CPUset"},
 		{"memory", "Memory"}, {"webui", "WebUI"}, {"icon", "Icon"},
+		{"extra_params", "ExtraParams"}, {"post_args", "PostArgs"},
 	} {
 		value, ok := input[pair[0]].(string)
 		if !ok {

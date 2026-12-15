@@ -99,6 +99,133 @@ func TestDockerTemplateTypedEdits(t *testing.T) {
 	}
 }
 
+func TestDockerTemplateHostNetworkAndCommand(t *testing.T) {
+	d := fixtureDocker(t, nil)
+	name := "proxy"
+	path, _ := d.templateFile(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithGrant(t.Context(), "docker.template.save", []string{"template:" + name})
+	in := map[string]any{
+		"target": name, "repository": "alpine/socat:latest", "network": "host",
+		"extra_params": "--restart=unless-stopped",
+		"post_args":    "TCP-LISTEN:17890,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:7890",
+		"config": []any{
+			map[string]any{"type": "path", "target": "/etc/localtime", "value": "/etc/localtime", "mode": "ro"},
+			map[string]any{"type": "path", "target": "/var/run/docker.sock", "value": "/var/run/docker.sock"},
+			map[string]any{"type": "device", "target": "/dev/dri", "value": "/dev/dri"},
+			map[string]any{"type": "port", "target": "17890", "value": "17890"},
+		},
+	}
+	v, err := d.TemplateSaveVersion(ctx, in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.SaveTemplateFields(ctx, in, nil, v); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<Network>host</Network>`,
+		`<ExtraParams>--restart=unless-stopped</ExtraParams>`,
+		`<PostArgs>TCP-LISTEN:17890,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:7890</PostArgs>`,
+		`Type="Path" Display="always" Required="false" Mask="false">/etc/localtime</Config>`,
+		`Mode="ro"`,
+		`Type="Device" Display="always" Required="false" Mask="false">/dev/dri</Config>`,
+	} {
+		if !bytes.Contains(b, []byte(want)) {
+			t.Fatalf("saved template missing %q: %s", want, b)
+		}
+	}
+	tmpl, _, err := d.deploymentTemplate(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tmpl.Network != "host" || tmpl.PostArgs == nil || tmpl.ExtraParams == nil {
+		t.Fatal("deployment template lost host network, command or restart policy")
+	}
+	body := map[string]json.RawMessage{
+		"ExposedPorts": json.RawMessage(`{"17890/tcp":{}}`),
+	}
+	host := map[string]json.RawMessage{
+		"PortBindings": json.RawMessage(`{"17890/tcp":[{"HostIp":"","HostPort":"17890"}]}`),
+	}
+	labels := map[string]string{}
+	if err = tmpl.engineConfig(body, host, labels); err != nil {
+		t.Fatal(err)
+	}
+	if string(body["Cmd"]) != `["TCP-LISTEN:17890,fork,reuseaddr,bind=0.0.0.0","TCP:127.0.0.1:7890"]` {
+		t.Fatalf("unexpected Cmd %s", body["Cmd"])
+	}
+	if string(host["RestartPolicy"]) != `{"MaximumRetryCount":0,"Name":"unless-stopped"}` {
+		t.Fatalf("unexpected RestartPolicy %s", host["RestartPolicy"])
+	}
+	if !bytes.Contains(host["Binds"], []byte(`"/etc/localtime:/etc/localtime:ro"`)) || !bytes.Contains(host["Binds"], []byte(`"/var/run/docker.sock:/var/run/docker.sock:rw"`)) {
+		t.Fatalf("unexpected Binds %s", host["Binds"])
+	}
+	if !bytes.Contains(host["Devices"], []byte(`"PathOnHost":"/dev/dri"`)) || !bytes.Contains(host["Devices"], []byte(`"CgroupPermissions":"rwm"`)) {
+		t.Fatalf("unexpected Devices %s", host["Devices"])
+	}
+	// Host networking keeps the template's Port entries as ExposedPorts only:
+	// Docker never publishes bindings in host mode.
+	if !bytes.Contains(body["ExposedPorts"], []byte(`"17890/tcp"`)) {
+		t.Fatalf("host network dropped the exposed port %s", body["ExposedPorts"])
+	}
+	if got := string(host["PortBindings"]); got != `{"17890/tcp":[{"HostIp":"","HostPort":"17890"}]}` {
+		t.Fatalf("host network added a port binding: %s", got)
+	}
+	// Re-saving the same template is idempotent and does not duplicate entries.
+	v2, err := d.TemplateSaveVersion(ctx, in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.SaveTemplateFields(ctx, in, nil, v2); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := os.ReadFile(path)
+	if !bytes.Equal(again, b) {
+		t.Fatal("repeat save changed the template bytes")
+	}
+}
+
+func TestDockerTemplateHostNetworkRejectsProviderFlags(t *testing.T) {
+	d := fixtureDocker(t, nil)
+	name := "proxy"
+	path, _ := d.templateFile(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithGrant(t.Context(), "docker.template.save", []string{"template:" + name})
+	in := map[string]any{
+		"target": name, "repository": "alpine/socat:latest", "network": "host",
+		"extra_params": "--restart=always", "post_args": "TCP-LISTEN:17890 TCP:127.0.0.1:7890",
+	}
+	v, err := d.TemplateSaveVersion(ctx, in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.SaveTemplateFields(ctx, in, nil, v); err != nil {
+		t.Fatal(err)
+	}
+	// A container:<peer> ExtraParams is only meaningful on the rebuild path,
+	// never as a regular deployment's network selector.
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = bytes.Replace(b, []byte("<ExtraParams>--restart=always</ExtraParams>"), []byte("<ExtraParams>--net=&quot;container:provider&quot;</ExtraParams>"), 1)
+	if err = os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = d.deploymentTemplate(name); err == nil {
+		t.Fatal("container-namespace ExtraParams accepted for a regular deployment")
+	}
+}
+
 func TestDockerTemplateUnsafeEdits(t *testing.T) {
 	d := fixtureDocker(t, nil)
 	path, _ := d.templateFile("demo")

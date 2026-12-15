@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/disk"
 )
 
@@ -127,14 +128,28 @@ func (d *Docker) validatedDeploymentTemplate(name string, rebuild bool) (userTem
 		seen[k] = true
 		switch k {
 		case "Config", "CPUset", "Memory", "WebUI", "Icon", "Name", "Network", "Repository", "Registry", "Support", "Project", "ReadMe", "Overview", "Category", "TemplateURL", "DateInstalled", "DonateText", "DonateLink", "Requires", "Shell":
+		case "PostArgs":
+			// DockerMan appends this text after the image reference as the
+			// container command (docker create <image> <PostArgs>).
+			if len(node.Children) != 0 || len(node.Text) > 4096 || !catalog.ValidTemplateText(node.Text) {
+				return tmpl, "", errTarget
+			}
 		case "ExtraParams":
 			if strings.TrimSpace(node.Body) != "" {
-				// Accept only the one typed namespace option, never shell syntax.
-				peer := rebuildNetworkOption(node.Text)
-				if len(node.Children) != 0 || !rebuild || peer == "" || strings.HasPrefix(tmpl.Network, "container:") {
+				if len(node.Children) != 0 {
 					return tmpl, "", errTarget
 				}
-				tmpl.Network = "container:" + peer
+				// Rebuild accepts only the one typed namespace option; other
+				// deployments accept only a typed restart policy. Arbitrary
+				// docker flags are never replayed.
+				if peer := rebuildNetworkOption(node.Text); peer != "" {
+					if !rebuild || strings.HasPrefix(tmpl.Network, "container:") {
+						return tmpl, "", errTarget
+					}
+					tmpl.Network = "container:" + peer
+				} else if policy, err := templateRestartPolicy(node.Text); err != nil || policy == nil {
+					return tmpl, "", errTarget
+				}
 			}
 		case "Privileged", "TailscaleEnabled":
 			if node.Body != "" && node.Body != "false" {
@@ -146,7 +161,7 @@ func (d *Docker) validatedDeploymentTemplate(name string, rebuild bool) (userTem
 			}
 		}
 	}
-	if tmpl.Network != "bridge" && tmpl.Network != "none" && !(rebuild && dockerName.MatchString(strings.TrimPrefix(tmpl.Network, "container:")) && strings.HasPrefix(tmpl.Network, "container:")) {
+	if tmpl.Network != "bridge" && tmpl.Network != "none" && tmpl.Network != "host" && !(rebuild && dockerName.MatchString(strings.TrimPrefix(tmpl.Network, "container:")) && strings.HasPrefix(tmpl.Network, "container:")) {
 		return tmpl, "", errTarget
 	}
 	if e = tmpl.engineConfig(map[string]json.RawMessage{}, map[string]json.RawMessage{}, map[string]string{}); e != nil {
@@ -256,7 +271,7 @@ func (d *Docker) deployment(ctx context.Context, action, target string) (deployS
 		if mode != "" {
 			s.Template.Network = mode
 		}
-		if s.imageNetworks == nil && s.Template.Network != "none" && s.Template.Network != "bridge" && s.Template.Network != "default" {
+		if s.imageNetworks == nil && s.Template.Network != "none" && s.Template.Network != "bridge" && s.Template.Network != "default" && s.Template.Network != "host" {
 			return s, errTarget
 		}
 	} else {

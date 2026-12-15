@@ -177,6 +177,8 @@ type userTemplate struct {
 	Memory        *string          `xml:"Memory,omitempty"`
 	WebUI         *string          `xml:"WebUI,omitempty"`
 	Icon          *string          `xml:"Icon,omitempty"`
+	ExtraParams   *string          `xml:"ExtraParams,omitempty"`
+	PostArgs      *string          `xml:"PostArgs,omitempty"`
 	Configuration []templateConfig `xml:"Config,omitempty"`
 }
 
