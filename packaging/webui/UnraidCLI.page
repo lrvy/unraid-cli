@@ -24,13 +24,34 @@ Icon="icon-terminal"
     </form>
   </fieldset>
   <fieldset><legend>Access tokens</legend>
+    <style>
+      #uc-tokens, #uc-current { overflow-wrap: anywhere; }
+      #uc-groups th { text-align: left; padding-right: 1em; }
+      #uc-groups td { padding: .35em .7em; }
+      #uc-groups label { cursor: pointer; white-space: nowrap; }
+      #uc-groups span { border-radius: .35em; padding: .15em .45em; font-weight: bold; }
+      #uc-groups .read { background: #25a56f30; }
+      #uc-groups .write { background: #3185e530; }
+      #uc-groups .exec { background: #e8703038; }
+    </style>
     <div id="uc-tokens"></div>
     <form id="uc-issue">
-      <p><label>Label <input name="label" maxlength="128"></label></p>
-      <p><label>Allowed actions <select name="actions" multiple size="8" required></select></label></p>
-      <p><label>Allowed targets <textarea name="targets" rows="2" placeholder="One resource key per line"></textarea></label></p>
-      <p>Leave targets empty to allow the selected actions on every target covered by your policy.</p>
-      <button type="submit" disabled>Issue token</button>
+      <h3 id="uc-heading">Issue token</h3>
+      <p id="uc-label"><label>Label <input name="label" maxlength="128"></label></p>
+      <div id="uc-current" hidden>
+        <details><summary>Current actions and targets</summary><ul id="uc-grants"></ul></details>
+        <p>Only checked groups will be saved. A dash marks a partial group, which is not selected. Saving replaces the current grants, including any individual target restrictions.</p>
+        <label><input type="checkbox" name="replace"> Replace these grants with the selection below</label>
+      </div>
+      <p><label>Template <select name="template"></select></label> <span id="uc-description"></span></p>
+      <p>Write includes Read. Exec is separate and includes privileged operations such as image pulls and host commands. Local policy and command allowlists still apply.</p>
+      <table id="uc-groups" aria-label="Permission groups by domain"></table>
+      <p id="uc-selection" role="status"></p>
+      <label><input type="checkbox" name="restrict"> Restrict targets</label>
+      <p id="uc-targets" hidden><label>Target keys (comma separated) <input name="targets" size="45" placeholder="share:media, share:backups"></label></p>
+      <p>Leave targets empty to allow all targets in the selected groups. Groups include future actions in those tiers. Restricting targets saves the current actions with the same target list for each.</p>
+      <button type="submit" id="uc-save" disabled>Issue token</button>
+      <button type="button" id="uc-cancel" hidden>Cancel</button>
     </form>
     <div id="uc-issued" hidden>
       <p>Copy this token now. Closing this result clears it from the page.</p>

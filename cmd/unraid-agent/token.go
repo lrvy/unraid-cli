@@ -18,6 +18,15 @@ import (
 	"github.com/lrvy/unraid-cli/internal/disk"
 )
 
+// tokenPermissions is the shared CLI and settings input. Non-nil slices
+// distinguish explicit options (even empty ones) from omitted options.
+type tokenPermissions struct {
+	Grants  []config.Grant `json:"grants"`
+	Groups  []string       `json:"groups"`
+	Actions []string       `json:"actions"`
+	Targets []string       `json:"targets"`
+}
+
 // Local, offline administration. A token is issued to a new private file;
 // stdout contains only its non-secret record ID. Serialize local admin edits.
 func tokenCommand(dir string, args []string, out io.Writer) error {
@@ -47,15 +56,39 @@ func editTokens(dir string, state config.State, args []string, out io.Writer) er
 		fs.SetOutput(io.Discard)
 		file := fs.String("out", "", "new token file")
 		label := fs.String("label", "", "token label")
-		actions := fs.String("actions", "system.info.get,docker.inspect.get", "comma-separated stable action IDs")
-		targets := fs.String("targets", "", "comma-separated permitted target IDs (default: all)")
-		var grants []config.Grant
+		var permissions tokenPermissions
+		fs.Func("actions", "comma-separated stable action IDs", func(value string) error {
+			permissions.Actions = strings.Split(value, ",")
+			return nil
+		})
+		fs.Func("targets", "comma-separated permitted target IDs (default: all)", func(value string) error {
+			permissions.Targets = []string{}
+			if value != "" {
+				permissions.Targets = strings.Split(value, ",")
+			}
+			return nil
+		})
+		fs.Func("group", "permission group IDs (repeatable or comma-separated)", func(value string) error {
+			for id := range strings.SplitSeq(value, ",") {
+				permissions.Groups = append(permissions.Groups, strings.TrimSpace(id))
+			}
+			return nil
+		})
+		fs.Func("template", "token template ID", func(id string) error {
+			for _, preset := range catalog.TokenTemplates() {
+				if preset.ID == id {
+					permissions.Groups = append(permissions.Groups, preset.Groups...)
+					return nil
+				}
+			}
+			return fmt.Errorf("unknown token template %q", id)
+		})
 		fs.Func("grant", "action:target,target (repeat once per action)", func(value string) error {
 			id, keys, ok := strings.Cut(value, ":")
 			if !ok || id == "" || keys == "" {
 				return errors.New("expected --grant action:target,target")
 			}
-			grants = append(grants, config.Grant{Action: id, Targets: strings.Split(keys, ",")})
+			permissions.Grants = append(permissions.Grants, config.Grant{Action: id, Targets: strings.Split(keys, ",")})
 			return nil
 		})
 		if err := fs.Parse(args[1:]); err != nil {
@@ -64,24 +97,25 @@ func editTokens(dir string, state config.State, args []string, out io.Writer) er
 		if fs.NArg() != 0 || *file == "" {
 			return errors.New("token issue requires --out NEW_FILE")
 		}
-		var keys []string
-		if *targets != "" {
-			keys = strings.Split(*targets, ",")
+		if permissions.Grants == nil && permissions.Groups == nil && permissions.Actions == nil {
+			permissions.Actions = []string{"system.info.get", "docker.inspect.get"}
 		}
-		i, err := issueToken(&state, *label, grants, strings.Split(*actions, ","), keys)
+		i, err := issueToken(&state, *label, permissions)
 		if err != nil {
 			return err
 		}
 		if err := saveNewToken(dir, *file, state, i, out); err != nil {
 			return err
 		}
-		if grants == nil {
-			// Keep stdout usable as the record ID in scripts.
-			if keys == nil {
-				fmt.Fprintf(os.Stderr, "Legacy grant: each action %q covers all compatible targets. Use --grant to restrict targets.\n", state.Tokens[i].Actions)
-			} else {
-				fmt.Fprintf(os.Stderr, "Legacy grant: each action %q gets every target in %q. Use --grant for separate scopes.\n", state.Tokens[i].Actions, keys)
-			}
+		// Keep stdout usable as the record ID in scripts.
+		t := state.Tokens[i]
+		switch {
+		case t.Groups != nil:
+			fmt.Fprintf(os.Stderr, "Permission groups: %s (%d actions, all targets). Write includes Read; Exec is separate.\n", strings.Join(t.Groups, ", "), len(t.EffectiveGrants()))
+		case permissions.Grants == nil && len(permissions.Targets) == 0:
+			fmt.Fprintf(os.Stderr, "Legacy grant: each action %q covers all compatible targets. Use --grant to restrict targets.\n", t.Actions)
+		case permissions.Grants == nil:
+			fmt.Fprintf(os.Stderr, "Legacy grant: each action %q gets every target in %q. Use --grant for separate scopes.\n", t.Actions, permissions.Targets)
 		}
 		return nil
 	case "rotate":
@@ -124,24 +158,32 @@ func revokeToken(dir string, s config.State, id string) error {
 	return errors.New("unknown token record")
 }
 
-func issueToken(s *config.State, label string, grants []config.Grant, actions, targets []string) (int, error) {
+func issueToken(s *config.State, label string, permissions tokenPermissions) (int, error) {
 	t := config.Token{ID: disk.ID(), Label: label, Created: time.Now().UTC()}
-	if err := assignGrants(&t, grants, actions, targets); err != nil {
+	if err := permissions.assign(&t); err != nil {
 		return -1, err
 	}
 	s.Tokens = append(s.Tokens, t)
 	return len(s.Tokens) - 1, nil
 }
 
-// Both issue and update replace the entire assignment. Explicit grants take
-// precedence; a legacy request assigns the same target list to every action.
-func assignGrants(t *config.Token, grants []config.Grant, actions, targets []string) error {
-	if grants != nil {
-		if len(grants) == 0 {
+// Both issue and update replace the entire assignment. Never merge an
+// explicit scope with groups or silently ignore a legacy target restriction.
+func (p tokenPermissions) assign(t *config.Token) error {
+	legacy := p.Actions != nil || p.Targets != nil
+	if p.Groups != nil && (p.Grants != nil || legacy) || p.Grants != nil && legacy {
+		return errors.New("invalid token grants")
+	}
+	if p.Groups != nil {
+		return t.SetGroups(p.Groups)
+	}
+	if p.Grants != nil {
+		if len(p.Grants) == 0 {
 			return errors.New("expected at least one token grant")
 		}
-		return t.SetGrants(grants)
+		return t.SetGrants(p.Grants)
 	}
+	actions, targets := p.Actions, p.Targets
 	if len(actions) == 0 {
 		return errors.New("expected at least one token action")
 	}
@@ -158,7 +200,7 @@ func assignGrants(t *config.Token, grants []config.Grant, actions, targets []str
 	if len(targets) == 0 {
 		targets = nil // Legacy issue only: unrestricted targets.
 	}
-	t.Grants, t.Actions, t.Targets = nil, actions, targets
+	t.Groups, t.Grants, t.Actions, t.Targets = nil, nil, actions, targets
 	// Unrestricted and mixed-kind products cannot be serialized as strict
 	// finite grants. Keep their exact legacy product, expanded on demand.
 	if targets == nil {

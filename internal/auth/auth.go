@@ -30,6 +30,11 @@ func Authenticate(r *http.Request, s config.State) (context.Context, bool) {
 	for _, t := range s.Tokens {
 		b, _ := hex.DecodeString(t.Hash)
 		if subtle.ConstantTimeCompare(b, h[:]) == 1 && t.Revoked == nil {
+			// Expand once on the request-local copy, not for every action in
+			// discovery. Leave persisted state and its fingerprint untouched.
+			if t.Groups != nil {
+				t.Grants, t.Groups = t.EffectiveGrants(), nil
+			}
 			return context.WithValue(r.Context(), key{}, Subject{t.ID, t, s}), true
 		}
 	}

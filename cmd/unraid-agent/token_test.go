@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/config"
 	"github.com/lrvy/unraid-cli/internal/disk"
 )
@@ -172,6 +174,13 @@ func TestIssueRejectsInvalidGrants(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "invalid")
 	for _, flags := range [][]string{
+		{"--group", "unknown:read"},
+		{"--group", "docker:read", "--grant", "system.info.get:host"},
+		{"--template", "no-such-template"},
+		{"--template", "docker", "--actions", "docker.inspect.get"},
+		{"--group", "docker:read", "--targets", "host"},
+		{"--grant", "system.info.get:host", "--actions", "system.info.get"},
+		{"--grant", "system.info.get:host", "--targets", ""},
 		{"--grant", "unknown:host"},
 		{"--grant", "system.info.get:host", "--grant", "system.info.get:host"},
 		{"--grant", "system.info.get:host", "--grant", "docker.inspect.get:host"},
@@ -185,6 +194,36 @@ func TestIssueRejectsInvalidGrants(t *testing.T) {
 		}
 		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("invalid issue created a token file")
+		}
+	}
+}
+
+func TestIssueGroupTokens(t *testing.T) {
+	for _, tc := range []struct {
+		flags, groups []string
+	}{
+		{[]string{"--group", "docker:read"}, []string{"docker:read"}},
+		{[]string{"--group", "docker:read,system:write", "--group", "docker:exec"}, []string{"docker:read", "system:write", "docker:exec"}},
+		{[]string{"--template", "storage"}, []string{"storage:write", "shares:write"}},
+	} {
+		dir := t.TempDir()
+		var out bytes.Buffer
+		args := append([]string{"issue", "--out", filepath.Join(dir, "token")}, tc.flags...)
+		if err := tokenCommand(dir, args, &out); err != nil {
+			t.Fatal(err)
+		}
+		state, err := config.Load(dir)
+		if err != nil || len(state.Tokens) != 1 || state.Tokens[0].ID != strings.TrimSpace(out.String()) || !slices.Equal(state.Tokens[0].Groups, tc.groups) {
+			t.Fatalf("issue %v did not store the selected groups: %v", tc.flags, err)
+		}
+		out.Reset()
+		if err := tokenCommand(dir, []string{"list"}, &out); err != nil {
+			t.Fatal(err)
+		}
+		want, err := catalog.ExpandGroups(tc.groups)
+		var rows []tokenMeta
+		if err != nil || json.Unmarshal(out.Bytes(), &rows) != nil || len(rows) != 1 || !slices.Equal(rows[0].Groups, tc.groups) || !slices.Equal(rows[0].Actions, want) || !reflect.DeepEqual(rows[0].Grants, state.Tokens[0].EffectiveGrants()) {
+			t.Fatalf("incorrect metadata for %v", tc.flags)
 		}
 	}
 }

@@ -49,16 +49,24 @@ curl --fail --silent --show-error http://tower.local:19443/info
 
 ### 2. 签发 Token
 
-签发属于管理员操作，在插件内完成，不在 CLI 里。打开 Unraid WebUI 的
-**Settings → Network Services → UnraidCLI**，在 **Access tokens** 里选允许的动作（和 target），点 **Issue**。密钥只显示一次；复制到私有文件并 `chmod 600`。
+在 Unraid WebUI 的 **Settings → Network Services → UnraidCLI → Access tokens** 里选模板或权限组，点 **Issue token**。密钥只显示一次；复制到私有文件并 `chmod 600`。用 **Edit** 可以在保留密钥的情况下替换权限，也可以在此轮换密钥或吊销令牌。
 
-也可以在 NAS 命令行本地签发：
+- **Read**：只读一个域（如 `docker:read`）或所有域（`*:read`）。
+- **Write**：包含同一域的 Read。`system:write` 包含发送通知。**Exec** 必须单独授权，包括拉取镜像、存储维护等任务。写入和 Exec 仍受全局及域策略限制。
+- **模板**：`read-only`（只读）、`docker`、`storage`（存储和共享）、`automation`（所有域读写，不含 Exec）和 `admin`（含 Exec）。
+
+权限组覆盖**所有目标**，也包括日后新增到该组的动作。若要限制目标，勾选 **Restrict targets**，输入用逗号分隔的资源键；保存时会将这份目标列表应用到当前选中的每个动作。留空代表所有目标。
+
+也可以在 NAS 命令行本地签发，每个令牌选择一种授权方式：
 
 ```sh
-unraid-agent token issue --actions system.time.get --targets host --out reader.token
+unraid-agent token issue --template read-only --out reader.token
+unraid-agent token issue --group docker:write --group system:read --out operator.token
+unraid-agent token issue --grant system.time.get:host --out clock.token
+unraid-agent token issue --actions system.time.get --targets host --out legacy.token
 ```
 
-同一页面可以**编辑已有 token 的权限**（Edit）、轮换密钥、吊销。
+`--group` 可重复，也可以用逗号分隔。要为不同动作分配各自的目标，可重复使用 `--grant action:target,target`。权限组或模板、`--grant`、旧版 `--actions` / `--targets` 三种方式不能混用。
 
 ### 3. 读一个东西
 
@@ -75,7 +83,10 @@ unraid-cli --server "$URAID" --token-file "$TOKEN" call system.time.get
 
 ### 4. 做一次写操作（先计划，再应用）
 
+使用有 Docker 写入权限的令牌，并在本地策略中允许写入。
+
 ```bash
+export TOKEN=./operator.token
 # 1) 预演：只出计划不执行
 unraid-cli --server "$URAID" --token-file "$TOKEN" --dry-run \
   call docker.lifecycle.stop --input '{"target":"<完整容器ID>"}'

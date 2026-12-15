@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -103,5 +104,55 @@ func TestPairedGrantsDiscoveryAndDispatch(t *testing.T) {
 	check(t, f.call("stop", plan, "paired-stop", input), 200)
 	if f.docker.States[first].State != "running" || f.docker.States[second].State == "running" {
 		t.Fatal("stop dispatched to the wrong container")
+	}
+}
+
+func TestDockerGroupDiscoveryAndDispatch(t *testing.T) {
+	f := setup(t)
+	f.state.Tokens[0].Groups = []string{"docker:read"}
+	f.state.ContainerAllowlist = map[string][][]string{second: {{"/bin/true"}}}
+	f.save()
+	const inspect = "/workflows/docker.inspect/actions/get"
+	const info = "/workflows/system.info/actions/get"
+	paths := check(t, f.req("GET", "/openapi.json", f.admin, "", nil), 200)["paths"].(M)
+	if paths[inspect] == nil || paths[info] != nil || paths[life+"actions/stop"] != nil {
+		t.Fatal("OpenAPI did not restrict discovery to Docker reads")
+	}
+	session := f.mcpInit(f.admin)
+	tools := f.mcpResult(f.admin, session, "tools/list", M{})["tools"].([]any)
+	if len(tools) == 0 {
+		t.Fatal("MCP did not advertise Docker reads")
+	}
+	for _, entry := range tools {
+		tool := entry.(M)
+		if !strings.HasPrefix(tool["name"].(string), "unraid_docker_") || tool["annotations"].(M)["readOnlyHint"] != true {
+			t.Errorf("unexpected tool for docker:read: %v", tool["name"])
+		}
+	}
+	for _, id := range []string{first, second} {
+		check(t, f.req("POST", inspect, f.admin, "", M{"input": M{"target": id}}), 200)
+	}
+	check(t, f.req("POST", info, f.admin, "", M{"input": M{}}), 403)
+	input := M{"target": second}
+	check(t, f.req("POST", life+"plans", f.admin, "", M{"action": "stop", "input": input}), 403)
+	f.state.Tokens[0].Groups = []string{"docker:write"}
+	f.save()
+	check(t, f.call("stop", f.plan("stop", input), "group-stop", input), 200)
+	command := M{"action": "exec", "input": M{"target": second, "argv": []string{"/bin/true"}}}
+	check(t, f.req("POST", "/workflows/docker.container/plans", f.admin, "", command), 403)
+	f.state.Tokens[0].Groups = []string{"docker:exec"}
+	f.save()
+	tools = f.mcpResult(f.admin, session, "tools/list", M{})["tools"].([]any)
+	foundExec := false
+	for _, entry := range tools {
+		switch entry.(M)["name"] {
+		case "unraid_docker_container_exec":
+			foundExec = true
+		case "unraid_docker_inspect_get", "unraid_docker_lifecycle_stop":
+			t.Fatal("MCP retained grants after switching to just Exec")
+		}
+	}
+	if !foundExec {
+		t.Fatal("MCP did not advertise explicitly granted and allowlisted Exec")
 	}
 }

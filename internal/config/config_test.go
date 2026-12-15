@@ -64,6 +64,7 @@ func TestInvalidGrants(t *testing.T) {
 		"wrong action":    {host, {Action: "docker.inspect.get", Targets: host.Targets}},
 		"missing targets": {{Action: host.Action}},
 		"empty targets":   {{Action: host.Action, Targets: []string{}}},
+		"mixed wildcard":  {{Action: host.Action, Targets: []string{"*", "host"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -141,5 +142,65 @@ func TestUpdateChecksRequireNewWriteGrants(t *testing.T) {
 	reloaded, err := Load(dir)
 	if err != nil || !reflect.DeepEqual(reloaded.Tokens[1].Grants, got.Tokens[1].Grants) {
 		t.Fatal("explicit write grant did not survive reload", err)
+	}
+}
+
+func TestGroupGrantRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	s := Default()
+	groups := []string{"docker:write", "docker:read"}
+	s.Tokens = []Token{{ID: "test", Hash: disk.Hash([]byte("test")), Groups: groups}}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(dir)
+	if err != nil || !reflect.DeepEqual(got.Tokens, s.Tokens) {
+		t.Fatal("should persist the group selection alone", err)
+	}
+	ids, err := catalog.ExpandGroups(groups)
+	grants := got.Tokens[0].EffectiveGrants()
+	if err != nil || len(ids) != len(grants) || len(ids) == 0 {
+		t.Fatal("unexpected expansion", err)
+	}
+	for i, g := range grants {
+		if g.Action != ids[i] || !slices.Equal(g.Targets, []string{"*"}) {
+			t.Fatalf("expected explicit unrestricted target for %s: %+v", ids[i], g)
+		}
+	}
+	if err := got.Tokens[0].SetGrants(grants); err != nil || got.Tokens[0].Groups != nil {
+		t.Fatal("could not replace groups with their effective grants", err)
+	}
+}
+
+func TestInvalidGroupTokens(t *testing.T) {
+	group := []string{"docker:read"}
+	for name, token := range map[string]Token{
+		"empty":         {Groups: []string{}},
+		"unknown":       {Groups: []string{"docker:read", "unknown"}},
+		"too many":      {Groups: slices.Repeat(group, 33)},
+		"mixed grants":  {Groups: group, Grants: []Grant{{Action: "system.info.get", Targets: []string{"host"}}}},
+		"mixed actions": {Groups: group, Actions: []string{"system.info.get"}},
+		"mixed targets": {Groups: group, Targets: []string{"host"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			token.ID, token.Hash = "test", disk.Hash([]byte("test"))
+			s := Default()
+			s.Tokens = []Token{token}
+			if len(token.EffectiveGrants()) != 0 || Save(dir, s) == nil {
+				t.Fatal("invalid selection granted access or was saved")
+			}
+			// Write the literal field even for [] (normally omitted by JSON).
+			raw := map[string]any{"version": s.Version, "tokens": []any{map[string]any{
+				"id": token.ID, "sha256": token.Hash, "groups": token.Groups,
+				"actions": token.Actions, "targets": token.Targets, "grants": token.Grants,
+			}}}
+			if err := disk.Save(filepath.Join(dir, "state.json"), raw); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(dir); err == nil {
+				t.Fatal("loaded invalid group selection")
+			}
+		})
 	}
 }

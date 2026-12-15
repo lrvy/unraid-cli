@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/config"
 	"github.com/lrvy/unraid-cli/internal/disk"
 )
@@ -268,11 +269,9 @@ func TestUIPairedGrants(t *testing.T) {
 	inspect := map[string]any{"action": "docker.inspect.get", "targets": []any{first}}
 	stop := map[string]any{"action": "docker.lifecycle.stop", "targets": []any{second}}
 	grants := []any{inspect, stop}
-	issued, err := callUI(t, a, map[string]any{
-		"op": "issue", "grants": grants, "actions": []string{"system.info.get"}, "targets": []string{"host"},
-	})
+	issued, err := callUI(t, a, map[string]any{"op": "issue", "grants": grants})
 	if err != nil || !reflect.DeepEqual(issued["grants"], grants) {
-		t.Fatal("issue did not prefer explicit grants", err)
+		t.Fatal("issue did not preserve explicit grants", err)
 	}
 	initial, err := config.Load(c.StateDir)
 	if err != nil {
@@ -283,7 +282,7 @@ func TestUIPairedGrants(t *testing.T) {
 	targets := []any{first, second}
 	// Widen inspect only. Neither flattened summary changes.
 	wider := []any{map[string]any{"action": inspect["action"], "targets": targets}, stop}
-	update := map[string]any{"op": "update", "id": id, "grants": wider, "actions": actions, "targets": targets}
+	update := map[string]any{"op": "update", "id": id, "grants": wider}
 	for range 2 {
 		got, err := callUI(t, a, update)
 		want := map[string]any{"updated": true, "id": id, "actions": actions, "targets": targets, "grants": wider}
@@ -296,7 +295,7 @@ func TestUIPairedGrants(t *testing.T) {
 		}
 	}
 	// A legacy update explicitly restores the product, not the old pairing.
-	delete(update, "grants")
+	update = map[string]any{"op": "update", "id": id, "actions": actions, "targets": targets}
 	got, err := callUI(t, a, update)
 	product := []any{wider[0], map[string]any{"action": stop["action"], "targets": targets}}
 	if err != nil || !reflect.DeepEqual(got["grants"], product) {
@@ -326,15 +325,122 @@ func TestUIRejectsInvalidGrants(t *testing.T) {
 			{{Action: host.Action}}, {{Action: host.Action, Targets: []string{}}},
 		} {
 			_, err := callUI(t, a, map[string]any{
-				"op": op, "id": issued["id"], "grants": grants, "actions": []string{host.Action}, "targets": host.Targets,
+				"op": op, "id": issued["id"], "grants": grants,
 			})
 			if err == nil {
-				t.Fatalf("%s fell back to legacy fields for invalid grants %v", op, grants)
+				t.Fatalf("%s accepted invalid grants %v", op, grants)
 			}
 		}
 	}
 	after, err := config.Load(c.StateDir)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("invalid grants changed state", err)
+	}
+}
+
+func TestUIGroupPickerAndTemplateUpdate(t *testing.T) {
+	a, _, c := testUIRuntime(t)
+	issued, err := callUI(t, a, map[string]any{"op": "issue", "groups": []string{"docker:read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := callUI(t, a, map[string]any{"op": "state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := view["permission_groups"].([]any)
+	if len(groups) != len(catalog.PermissionGroups()) {
+		t.Fatal("missing permission groups")
+	}
+	for i, g := range catalog.PermissionGroups() {
+		row := groups[i].(map[string]any)
+		if row["id"] != g.ID || row["title"] != g.Title || row["domain"] != g.Domain || row["effect"] != g.Effect || row["action_count"] != float64(len(g.Actions)) || len(row["actions"].([]any)) != len(g.Actions) {
+			t.Fatalf("incomplete picker metadata for %s", g.ID)
+		}
+	}
+	token := view["tokens"].([]any)[0].(map[string]any)
+	if !reflect.DeepEqual(token["groups"], []any{"docker:read"}) || !reflect.DeepEqual(token["grants"], issued["grants"]) {
+		t.Fatal("state omitted group selection or effective grants")
+	}
+	var preset []any
+	for _, entry := range view["token_templates"].([]any) {
+		item := entry.(map[string]any)
+		if item["id"] == "storage" {
+			preset = item["groups"].([]any)
+		}
+	}
+	if !reflect.DeepEqual(preset, []any{"storage:write", "shares:write"}) {
+		t.Fatal("missing storage template")
+	}
+	for _, selection := range [][]any{preset, preset, {preset[1], preset[0], preset[1]}} {
+		update := map[string]any{"op": "update", "id": issued["id"], "groups": selection}
+		response, err := callUI(t, a, update)
+		if err != nil || !reflect.DeepEqual(response["groups"], preset) || reflect.DeepEqual(response["grants"], issued["grants"]) {
+			t.Fatal("template did not replace grants", err)
+		}
+	}
+	state, err := config.Load(c.StateDir)
+	if err != nil || float64(state.PolicyVersion) != view["policy_version"].(float64)+1 || state.Tokens[0].Hash != disk.Hash([]byte(issued["token"].(string))) {
+		t.Fatal("wrong version or changed credential", err)
+	}
+	want, _ := catalog.ExpandGroups([]string{"storage:write", "shares:write"})
+	got := state.Tokens[0].EffectiveGrants()
+	if len(got) != len(want) {
+		t.Fatal("unexpected effective grant count")
+	}
+	for i, g := range got {
+		if g.Action != want[i] || !g.AllTargets() {
+			t.Fatalf("unexpected template grant: %+v", g)
+		}
+	}
+	// A restricted picker selection uses the legacy action/target form alone.
+	_, err = callUI(t, a, map[string]any{"op": "update", "id": issued["id"], "actions": want, "targets": []string{"share:media"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err = config.Load(c.StateDir)
+	if err != nil || state.Tokens[0].Groups != nil || !slices.Equal(state.Tokens[0].Targets, []string{"share:media"}) {
+		t.Fatal("legacy replacement retained group access", err)
+	}
+	// Switching back must clear every legacy field, not just the action list.
+	back, err := callUI(t, a, map[string]any{"op": "update", "id": issued["id"], "groups": []string{"docker:read"}})
+	if err != nil || !reflect.DeepEqual(back["grants"], issued["grants"]) {
+		t.Fatal("could not restore Docker reads after a restricted assignment", err)
+	}
+}
+
+func TestUIRejectsMixedPermissions(t *testing.T) {
+	a, _, c := testUIRuntime(t)
+	groups := []string{"docker:read"}
+	grants := []config.Grant{{Action: "system.info.get", Targets: []string{"host"}}}
+	issued, err := callUI(t, a, map[string]any{"op": "issue", "grants": grants})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := config.Load(c.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"issue", "update"} {
+		for _, q := range []map[string]any{
+			{"groups": groups, "grants": grants},
+			{"groups": groups, "actions": []string{"system.info.get"}},
+			{"groups": groups, "targets": []string{"host"}},
+			{"grants": grants, "actions": []string{"system.info.get"}, "targets": []string{"host"}},
+		} {
+			q["op"], q["id"] = op, issued["id"]
+			if _, err := callUI(t, a, q); err == nil || err.Error() != "invalid token grants" {
+				t.Fatalf("%s mixed permission forms: %v", op, err)
+			}
+		}
+		for _, invalid := range [][]string{{}, {"unknown:read"}, slices.Repeat(groups, 33)} {
+			if _, err := callUI(t, a, map[string]any{"op": op, "id": issued["id"], "groups": invalid}); err == nil {
+				t.Fatalf("%s accepted invalid groups %q", op, invalid)
+			}
+		}
+	}
+	after, err := config.Load(c.StateDir)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("rejected assignments changed state", err)
 	}
 }

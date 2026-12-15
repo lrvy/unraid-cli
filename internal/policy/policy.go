@@ -9,20 +9,26 @@ import (
 
 type Policy struct{ State config.State }
 
-// Scope returns the targets for one visible action. Only legacy tokens can
-// have an unrestricted (nil) scope. Resolve their Cartesian product lazily.
+// Scope returns the targets for one visible action. Discovery and dispatch
+// use nil to mean unrestricted, including when checking for sensitive actions
+// that require exact targets. Resolve the legacy Cartesian product lazily.
 func (p Policy) Scope(t config.Token, a catalog.Action) ([]string, bool) {
 	if t.Revoked != nil || a.Effect != "read" && (p.State.Mode != config.RW || p.State.Domains[a.Domain()] == config.RO) {
 		return nil, false
 	}
-	if t.Grants == nil {
+	if t.Grants == nil && t.Groups == nil {
 		return t.Targets, (t.Actions == nil || slices.Contains(t.Actions, a.ID)) && (t.Targets == nil || len(t.Targets) != 0)
 	}
-	i := slices.IndexFunc(t.Grants, func(g config.Grant) bool { return g.Action == a.ID })
-	if i < 0 || len(t.Grants[i].Targets) == 0 {
+	grants := t.EffectiveGrants()
+	i := slices.IndexFunc(grants, func(g config.Grant) bool { return g.Action == a.ID })
+	if i < 0 || len(grants[i].Targets) == 0 {
 		return nil, false
 	}
-	return t.Grants[i].Targets, true
+	// Normalize an explicit wildcard only after matching this action.
+	if grants[i].AllTargets() {
+		return nil, true
+	}
+	return grants[i].Targets, true
 }
 
 func (p Policy) Visible(t config.Token, a catalog.Action) bool {

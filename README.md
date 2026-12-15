@@ -57,20 +57,35 @@ curl --fail --silent --show-error http://tower.local:19443/info
 
 ### 2. Issue a token
 
-Token issuance is an administrator operation and lives in the plugin, not in
-the CLI. Open **Settings → Network Services → UnraidCLI** in the Unraid WebUI,
-use the **Access tokens** section, pick the allowed actions (and targets), and
-click **Issue**. The secret is shown once; copy it into a private file with
-`chmod 600`.
+In the Unraid WebUI, open **Settings → Network Services → UnraidCLI → Access
+tokens**. Pick a template or select permission groups, then click **Issue
+token**. Copy the secret into a private file (`chmod 600`); it is shown only
+once. Use **Edit** to replace permissions without rotating the secret. You can
+also rotate or revoke the token here.
 
-From the NAS shell you can also issue locally:
+- **Read** covers one domain (`docker:read`) or all domains (`*:read`).
+- **Write** includes Read in the same domain. `system:write` includes sending
+  notifications. **Exec** is always separate, even for jobs like image pulls
+  and storage maintenance. Global and domain policy still gate writes and Exec.
+- **Templates** select groups: `read-only`, `docker`, `storage` (storage and
+  shares), `automation` (all writes, no Exec), and `admin` (includes Exec).
+
+Groups include future actions in the selected tiers and cover **all targets**.
+Use **Restrict targets** to save the current actions with a common list of
+comma-separated resource keys instead. Leaving it empty means all targets.
+
+From the NAS shell, choose one input form per token:
 
 ```sh
-unraid-agent token issue --actions system.time.get --targets host --out reader.token
+unraid-agent token issue --template read-only --out reader.token
+unraid-agent token issue --group docker:write --group system:read --out operator.token
+unraid-agent token issue --grant system.time.get:host --out clock.token
+unraid-agent token issue --actions system.time.get --targets host --out legacy.token
 ```
 
-The same page lets you **edit an existing token's grants** (Edit), rotate its
-secret, or revoke it.
+Repeat `--group` or separate groups with commas. To give each action its own
+targets, repeat `--grant action:target,target`. Do not mix groups or templates
+with `--grant` or the legacy `--actions` / `--targets` form.
 
 ### 3. Read something
 
@@ -87,7 +102,10 @@ unraid-cli --server "$URAID" --token-file "$TOKEN" call system.time.get
 
 ### 4. Make a change (plan first, then apply)
 
+Use a token with Docker write access and enable writes in local policy.
+
 ```bash
+export TOKEN=./operator.token
 # 1) preview: plan without applying
 unraid-cli --server "$URAID" --token-file "$TOKEN" --dry-run \
   call docker.lifecycle.stop --input '{"target":"<full-container-id>"}'

@@ -28,22 +28,60 @@ type Grant struct {
 	Targets []string `json:"targets"`
 }
 
+// AllTargets is explicit: an empty target list is never a wildcard grant.
+func (g Grant) AllTargets() bool { return len(g.Targets) == 1 && g.Targets[0] == "*" }
+
 type Token struct {
 	ID      string     `json:"id"`
 	Label   string     `json:"label"`
 	Hash    string     `json:"sha256"`
 	Created time.Time  `json:"created"`
 	Revoked *time.Time `json:"revoked,omitempty"`
-	// Only nil denotes the legacy Cartesian product. An explicit [] grants
-	// nothing and must survive a round trip, even with stale legacy fields.
+	// Groups and Grants are alternatives. Without groups, an explicit [] of
+	// grants denies everything even if the legacy summaries are stale.
+	Groups  []string `json:"groups,omitempty"`
 	Grants  []Grant  `json:"grants,omitzero"`
 	Actions []string `json:"actions"`
 	Targets []string `json:"targets"`
 }
 
-// EffectiveGrants expands a legacy token for display without freezing its
-// all-actions default or treating an unrestricted legacy scope as a new grant.
+func expandTokenGroups(groups []string) ([]string, error) {
+	if len(groups) == 0 || len(groups) > 32 {
+		return nil, errors.New("expected 1 to 32 permission groups")
+	}
+	return catalog.ExpandGroups(groups)
+}
+
+// SetGroups stores the selection, not a snapshot of today's catalog.
+func (t *Token) SetGroups(groups []string) error {
+	if _, err := expandTokenGroups(groups); err != nil {
+		return err
+	}
+	// Preserve the administrator's order for display, but store each ID once.
+	var unique []string
+	for _, id := range groups {
+		if !slices.Contains(unique, id) {
+			unique = append(unique, id)
+		}
+	}
+	t.Groups, t.Grants, t.Actions, t.Targets = unique, nil, nil, nil
+	return nil
+}
+
+// EffectiveGrants expands groups or the legacy Cartesian product. Only a
+// legacy token can have a nil (unrestricted) target list.
 func (t Token) EffectiveGrants() []Grant {
+	if t.Groups != nil {
+		ids, err := expandTokenGroups(t.Groups)
+		if err != nil || len(t.Grants) != 0 || t.Actions != nil || t.Targets != nil {
+			return []Grant{} // Never fall back to legacy all on invalid input.
+		}
+		grants := make([]Grant, len(ids))
+		for i, id := range ids {
+			grants[i] = Grant{Action: id, Targets: []string{"*"}}
+		}
+		return grants
+	}
 	if t.Grants != nil {
 		return t.Grants
 	}
@@ -78,7 +116,7 @@ func (t *Token) SetGrants(grants []Grant) error {
 		}
 		actions = append(actions, g.Action)
 		for _, target := range g.Targets {
-			if !catalog.ValidTokenTarget([]string{g.Action}, target) {
+			if !g.AllTargets() && !catalog.ValidTokenTarget([]string{g.Action}, target) {
 				return fmt.Errorf("invalid target for %s", g.Action)
 			}
 			if !seen[target] {
@@ -87,7 +125,7 @@ func (t *Token) SetGrants(grants []Grant) error {
 			}
 		}
 	}
-	t.Grants, t.Actions, t.Targets = grants, actions, targets
+	t.Grants, t.Actions, t.Targets, t.Groups = grants, actions, targets, nil
 	return nil
 }
 
@@ -126,7 +164,14 @@ func (s State) validateAndNormalize() error {
 		if t.ID == "" || ids[t.ID] || e != nil || len(b) != 32 || hashes[string(b)] {
 			return errors.New("invalid or duplicate token record")
 		}
-		if t.Grants != nil {
+		if t.Groups != nil {
+			if t.Grants != nil || t.Actions != nil || t.Targets != nil {
+				return errors.New("invalid token grants")
+			}
+			if err := s.Tokens[i].SetGroups(t.Groups); err != nil {
+				return err
+			}
+		} else if t.Grants != nil {
 			if err := s.Tokens[i].SetGrants(t.Grants); err != nil {
 				return err
 			}

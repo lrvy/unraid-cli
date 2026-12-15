@@ -10,6 +10,7 @@
     return node;
   };
   let busy = false, generation, policyVersion;
+  let groups = [], templates = [], editing, available;
   function clearSecret() {
     el('secret').textContent = '';
     el('issued').hidden = true;
@@ -24,26 +25,107 @@
     if (!res.ok || result.error) throw new Error(result.error || 'Settings request failed.');
     return result;
   }
-  function editGrants(token) {
-    const actions = window.prompt('Allowed actions (comma separated)', (token.actions || []).join(', '));
-    if (actions === null) return;
-    const targets = window.prompt('Allowed targets (one per line)', (token.targets || []).join('\n'));
-    if (targets === null) return;
-    act({
-      op: 'update', id: token.id,
-      actions: actions.split(',').map(s => s.trim()).filter(Boolean),
-      targets: targets.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+  function selected() {
+    const checked = groups.filter(g => g.box.checked);
+    return {groups: checked.map(g => g.id), actions: [...new Set(checked.flatMap(g => g.actions))]};
+  }
+  function showSelection() {
+    const selection = selected();
+    const preset = templates.find(t => t.groups.length === selection.groups.length && t.groups.every(id => selection.groups.includes(id)));
+    issue.elements.template.value = preset ? preset.id : '';
+    el('description').textContent = preset ? preset.description : '';
+    el('selection').textContent = selection.actions.length ? selection.actions.length + ' distinct actions selected.' : 'Select at least one group.';
+    el('targets').hidden = !issue.elements.restrict.checked;
+    el('save').disabled = !available || !selection.actions.length || (!el('current').hidden && !issue.elements.replace.checked);
+  }
+  function selectGroups(ids) {
+    for (const g of groups) {
+      g.box.indeterminate = false;
+      g.box.checked = ids.includes(g.id);
+    }
+    showSelection();
+  }
+  function groupPicker(state) {
+    available = state.state_available;
+    templates = state.token_templates;
+    issue.elements.template.replaceChildren(new Option('Custom permissions', ''), ...templates.map(t => new Option(t.title, t.id)));
+    const table = el('groups');
+    table.replaceChildren();
+    const rows = new Map();
+    const badges = {read: 'Read', write: 'Write', exec: 'Exec'};
+    groups = state.permission_groups.map(g => {
+      if (!rows.has(g.domain)) {
+        const row = table.insertRow();
+        const heading = make('th', g.title.split(' — ')[0]);
+        heading.scope = 'row';
+        row.append(heading);
+        rows.set(g.domain, row);
+      }
+      const label = make('label', ''), box = document.createElement('input');
+      box.type = 'checkbox'; box.name = 'groups'; box.value = g.id;
+      box.setAttribute('aria-label', g.title);
+      box.onchange = showSelection;
+      const badge = make('span', badges[g.effect] + ' (' + g.action_count + ')');
+      badge.className = g.effect;
+      label.title = g.id + '\n' + g.actions.join('\n');
+      label.append(box, ' ', badge);
+      rows.get(g.domain).insertCell().append(label);
+      return {...g, box};
     });
+    editGrants(null);
+  }
+  function targetText(targets) {
+    if (!targets || (targets.length === 1 && targets[0] === '*')) return 'All';
+    return targets.join(', ') || 'None';
+  }
+  // Never turn a union of distinct per-action scopes into one shared scope.
+  function commonTargets(token) {
+    if (!token.grants.length) return [];
+    const first = token.grants[0].targets;
+    const key = JSON.stringify(first);
+    return token.grants.every(g => JSON.stringify(g.targets) === key) ? first : undefined;
+  }
+  function editGrants(token) {
+    editing = token;
+    issue.reset();
+    el('heading').textContent = token ? 'Edit permissions: ' + (token.label || token.id) : 'Issue token';
+    el('label').hidden = !!token;
+    el('cancel').hidden = !token;
+    el('save').textContent = token ? 'Save permissions' : 'Issue token';
+    el('current').hidden = !token || !!token.groups;
+    el('grants').replaceChildren();
+    selectGroups(token?.groups || []);
+    if (token && !token.groups) {
+      const actions = new Set(token.grants.map(g => g.action));
+      const reads = new Set(groups.find(g => g.id === '*:read').actions);
+      for (const g of groups) {
+        g.box.checked = g.actions.every(id => actions.has(id));
+        // Partial grants are informative only. Read alone is not partial Write.
+        g.box.indeterminate = !g.box.checked && g.domain !== '*' &&
+          g.actions.some(id => actions.has(id) && (g.effect !== 'write' || !reads.has(id)));
+      }
+      const targets = commonTargets(token);
+      if (targets?.length && !targets.includes('*')) {
+        issue.elements.restrict.checked = true;
+        issue.elements.targets.value = targets.join(', ');
+      }
+      el('current').querySelector('details').open = token.grants.length <= 10;
+      for (const g of token.grants) el('grants').append(make('li', g.action + ': ' + targetText(g.targets)));
+      showSelection();
+    }
+    if (token) issue.elements.template.focus();
   }
   function tokenTable(tokens) {
     const table = document.createElement('table');
     const head = table.createTHead().insertRow();
-    for (const title of ['Token', 'Allowed actions', 'Allowed targets', 'Status', 'Manage']) head.append(make('th', title));
+    for (const title of ['Token', 'Permissions', 'Allowed targets', 'Status', 'Manage']) head.append(make('th', title));
     const body = table.createTBody();
     for (const token of tokens) {
       const row = body.insertRow();
-      for (const text of [token.label || token.id, token.actions ? token.actions.join(', ') : 'All',
-        token.targets ? token.targets.join(', ') : 'All', token.revoked ? 'Revoked' : 'Active']) {
+      const permissions = token.groups || token.actions;
+      const targets = commonTargets(token);
+      for (const text of [token.label || token.id, permissions ? permissions.join(', ') || 'None' : 'All',
+        targets === undefined ? 'See individual grants' : targetText(targets), token.revoked ? 'Revoked' : 'Active']) {
         row.insertCell().textContent = text;
       }
       const buttons = row.insertCell();
@@ -77,10 +159,10 @@
       sel.value = state.policy[d] || 'inherit';
       label.append(sel); line.append(label); el('domains').append(line);
     }
-    issue.elements.actions.replaceChildren(...state.actions.map(id => new Option(id,id)));
+    groupPicker(state);
     tokenTable(state.tokens);
     endpoint.querySelector('button').disabled = false;
-    for (const form of [policy,issue]) form.querySelector('button').disabled = !state.state_available;
+    policy.querySelector('button').disabled = !state.state_available;
     el('status').textContent = (state.running ? 'Agent listening.' : 'Agent stopped.') +
       (state.state_available ? '' : ' Start the agent with its state storage mounted to manage access.');
   }
@@ -107,11 +189,18 @@
     const {global,...domains} = Object.fromEntries(new FormData(policy));
     act({op:'policy',global,domains,policy_version:policyVersion});
   };
+  issue.elements.template.onchange = e => selectGroups(templates.find(t => t.id === e.target.value)?.groups || []);
+  issue.elements.restrict.onchange = showSelection;
+  issue.elements.replace.onchange = showSelection;
+  el('cancel').onclick = () => editGrants(null);
   issue.onsubmit = e => {
     e.preventDefault();
-    const actions = Array.from(issue.elements.actions.selectedOptions, o => o.value);
-    const targets = issue.elements.targets.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    act({op:'issue',label:issue.elements.label.value,actions,targets});
+    if (el('save').disabled) return;
+    const selection = selected();
+    const keys = issue.elements.restrict.checked ? issue.elements.targets.value.trim() : '';
+    const permissions = keys ? {actions: selection.actions, targets: keys.split(',').map(s => s.trim())} : {groups: selection.groups};
+    const op = editing ? {op:'update', id:editing.id} : {op:'issue', label:issue.elements.label.value};
+    act({...op, ...permissions});
   };
   el('dismiss').onclick = clearSecret;
   window.addEventListener('pagehide', clearSecret);

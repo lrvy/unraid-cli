@@ -29,9 +29,7 @@ type uiRequest struct {
 	Domains       map[string]string `json:"domains"`
 	ID            string            `json:"id"`
 	Label         string            `json:"label"`
-	Actions       []string          `json:"actions"`
-	Targets       []string          `json:"targets"`
-	Grants        []config.Grant    `json:"grants"`
+	tokenPermissions
 }
 type tokenMeta struct {
 	ID      string         `json:"id"`
@@ -41,15 +39,43 @@ type tokenMeta struct {
 	Actions []string       `json:"actions"`
 	Targets []string       `json:"targets"`
 	Grants  []config.Grant `json:"grants"`
+	Groups  []string       `json:"groups,omitempty"`
+}
+
+func publicToken(t config.Token) tokenMeta {
+	row := tokenMeta{
+		ID: t.ID, Label: t.Label, Created: t.Created, Revoked: t.Revoked,
+		Actions: t.Actions, Targets: t.Targets, Grants: t.EffectiveGrants(), Groups: t.Groups,
+	}
+	if t.Groups != nil {
+		// Older readers would interpret a nil action summary as all actions.
+		for _, g := range row.Grants {
+			row.Actions = append(row.Actions, g.Action)
+		}
+		row.Targets = []string{"*"}
+	}
+	return row
 }
 
 func publicTokens(s config.State) []tokenMeta {
-	rows := []tokenMeta{}
+	rows := make([]tokenMeta, 0, len(s.Tokens))
 	for _, t := range s.Tokens {
-		rows = append(rows, tokenMeta{
-			ID: t.ID, Label: t.Label, Created: t.Created, Revoked: t.Revoked,
-			Actions: t.Actions, Targets: t.Targets, Grants: t.EffectiveGrants(),
-		})
+		rows = append(rows, publicToken(t))
+	}
+	return rows
+}
+
+// Include the expanded IDs so the picker can recognize existing grants and
+// submit a finite legacy action/target selection without mixing input forms.
+type permissionGroupMeta struct {
+	catalog.PermissionGroup
+	ActionCount int `json:"action_count"`
+}
+
+func publicGroups() []permissionGroupMeta {
+	var rows []permissionGroupMeta
+	for _, g := range catalog.PermissionGroups() {
+		rows = append(rows, permissionGroupMeta{g, len(g.Actions)})
 	}
 	return rows
 }
@@ -120,7 +146,12 @@ func (a adminRuntime) webui(in io.Reader, out io.Writer) error {
 			}
 			slices.Sort(actions)
 			slices.Sort(domains)
-			return json.NewEncoder(out).Encode(map[string]any{"endpoint": c, "generation": disk.Hash(old), "policy_version": state.PolicyVersion, "running": a.rc("status") == nil, "actions": actions, "domains": domains, "mode": state.Mode, "policy": state.Domains, "tokens": publicTokens(state), "state_available": e == nil})
+			return json.NewEncoder(out).Encode(map[string]any{
+				"endpoint": c, "generation": disk.Hash(old), "policy_version": state.PolicyVersion,
+				"running": a.rc("status") == nil, "state_available": e == nil,
+				"actions": actions, "domains": domains, "mode": state.Mode, "policy": state.Domains,
+				"tokens": publicTokens(state), "permission_groups": publicGroups(), "token_templates": catalog.TokenTemplates(),
+			})
 		case "endpoint":
 			if q.Expected != disk.Hash(old) {
 				return errors.New("endpoint settings changed; reload settings")
@@ -154,6 +185,26 @@ func (a adminRuntime) webui(in io.Reader, out io.Writer) error {
 	})
 }
 
+func samePermissions(a, b config.Token) bool {
+	if a.Groups != nil || b.Groups != nil {
+		// SetGroups removes duplicates. The picker and CLI can present the
+		// same selection in different orders; neither should invalidate plans.
+		if len(a.Groups) != len(b.Groups) {
+			return false
+		}
+		for _, id := range a.Groups {
+			if !slices.Contains(b.Groups, id) {
+				return false
+			}
+		}
+		return true
+	}
+	// Equal summaries alone do not imply equal permissions.
+	return slices.Equal(a.Actions, b.Actions) && slices.EqualFunc(a.EffectiveGrants(), b.EffectiveGrants(), func(x, y config.Grant) bool {
+		return x.Action == y.Action && slices.Equal(x.Targets, y.Targets)
+	})
+}
+
 func editUIToken(dir string, q uiRequest, out io.Writer) error {
 	if q.Op == "issue" && (len(q.Label) > 128 || strings.IndexFunc(q.Label, unicode.IsControl) >= 0) {
 		return errors.New("invalid token label")
@@ -163,7 +214,7 @@ func editUIToken(dir string, q uiRequest, out io.Writer) error {
 			if len(q.Grants) > len(catalog.Actions) || slices.ContainsFunc(q.Grants, func(g config.Grant) bool { return len(g.Targets) > 128 }) {
 				return errors.New("too many token grants or targets")
 			}
-		} else if len(q.Actions) > len(catalog.Actions) || len(q.Targets) > 128 || q.Op == "update" && len(q.Targets) == 0 {
+		} else if q.Groups == nil && (len(q.Actions) > len(catalog.Actions) || len(q.Targets) > 128 || q.Op == "update" && len(q.Targets) == 0) {
 			return errors.New("invalid token actions or targets")
 		}
 	}
@@ -173,7 +224,7 @@ func editUIToken(dir string, q uiRequest, out io.Writer) error {
 		s.PolicyVersion++
 		switch q.Op {
 		case "issue":
-			i, err = issueToken(&s, q.Label, q.Grants, q.Actions, q.Targets)
+			i, err = issueToken(&s, q.Label, q.tokenPermissions)
 		case "rotate", "update":
 			i, err = activeToken(s, q.ID)
 		case "revoke":
@@ -188,25 +239,30 @@ func editUIToken(dir string, q uiRequest, out io.Writer) error {
 			return err
 		}
 		t := &s.Tokens[i]
+		var result map[string]any
 		if q.Op == "update" {
-			old := *t
-			if err := assignGrants(t, q.Grants, q.Actions, q.Targets); err != nil {
+			updated := *t
+			if err := q.tokenPermissions.assign(&updated); err != nil {
 				return err
 			}
-			// Equal summaries alone do not imply equal permissions.
-			if !slices.Equal(old.Actions, t.Actions) || !slices.EqualFunc(old.EffectiveGrants(), t.EffectiveGrants(), func(a, b config.Grant) bool {
-				return a.Action == b.Action && slices.Equal(a.Targets, b.Targets)
-			}) {
+			if !samePermissions(*t, updated) {
+				*t = updated
 				if err := config.Save(dir, s); err != nil {
 					return err
 				}
 			}
-			return json.NewEncoder(out).Encode(map[string]any{"updated": true, "id": t.ID, "actions": t.Actions, "targets": t.Targets, "grants": t.EffectiveGrants()})
+			meta := publicToken(*t)
+			result = map[string]any{"updated": true, "id": t.ID, "actions": meta.Actions, "targets": meta.Targets, "grants": meta.Grants}
+		} else {
+			secret := generateToken(t)
+			if err := config.Save(dir, s); err != nil {
+				return err
+			}
+			result = map[string]any{"id": t.ID, "token": secret, "grants": t.EffectiveGrants()}
 		}
-		secret := generateToken(t)
-		if err := config.Save(dir, s); err != nil {
-			return err
+		if t.Groups != nil {
+			result["groups"] = t.Groups
 		}
-		return json.NewEncoder(out).Encode(map[string]any{"id": t.ID, "token": secret, "grants": t.EffectiveGrants()})
+		return json.NewEncoder(out).Encode(result)
 	})
 }

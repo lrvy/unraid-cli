@@ -84,3 +84,45 @@ func TestLegacyToken(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupScopes(t *testing.T) {
+	p := Policy{State: config.Default()}
+	p.State.Mode = config.RW
+	for _, tier := range []string{"read", "write", "exec", "unknown"} {
+		token := config.Token{Groups: []string{"docker:" + tier}}
+		for _, a := range catalog.Actions {
+			want := a.Domain() == "docker" && (a.Effect == tier || tier == "write" && a.Effect == "read")
+			if p.Visible(token, a) != want || p.Allowed(token, a, strings.Repeat("a", 64)) != want || p.Allowed(token, a, "*") != want {
+				t.Errorf("docker:%s on %s: want access = %t", tier, a.ID, want)
+			}
+		}
+	}
+	token := config.Token{Groups: []string{"docker:write", "docker:exec"}}
+	inspect, _ := catalog.Find("docker.inspect", "get")
+	stop, _ := catalog.Find("docker.lifecycle", "stop")
+	exec, _ := catalog.Find("docker.container", "exec")
+	p.State.Domains["docker"] = config.RO
+	if !p.Visible(token, inspect) || p.Visible(token, stop) || p.Visible(token, exec) {
+		t.Fatal("groups escaped read-only domain ceiling")
+	}
+	token.Revoked = new(time.Now())
+	if p.Visible(token, inspect) {
+		t.Fatal("revoked group token remained visible")
+	}
+}
+
+func TestWildcardStaysWithItsAction(t *testing.T) {
+	p := Policy{State: config.Default()}
+	p.State.Mode = config.RW
+	inspect, _ := catalog.Find("docker.inspect", "get")
+	stop, _ := catalog.Find("docker.lifecycle", "stop")
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	reader := config.Token{Groups: []string{"docker:read"}}
+	var token config.Token
+	if err := token.SetGrants(append(reader.EffectiveGrants(), config.Grant{Action: stop.ID, Targets: []string{a}})); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Allowed(token, inspect, b) || !p.Allowed(token, stop, a) || p.Allowed(token, stop, b) || p.Allowed(token, stop, "*") {
+		t.Fatal("wildcard was ignored or leaked between actions")
+	}
+}
