@@ -325,6 +325,9 @@ func (n NativeSoftware) PluginVersion(ctx context.Context, action, key, raw stri
 	if !ok {
 		return "", errTarget
 	}
+	if catalog.SoftwareUpdateCheck(action) {
+		return n.updateCheckVersion(action, id)
+	}
 	if action == localLanguageAdd || action == localLanguageRemove {
 		view, err := n.localLanguageState(ctx, action, id)
 		return view.generation, err
@@ -492,19 +495,56 @@ func protectedPluginCache(path string) error {
 	return nil
 }
 
-func (n NativeSoftware) CheckPlugin(ctx context.Context, id string) (Fields, error) {
-	old, e := n.registration(id)
-	if e != nil {
-		return Fields{}, e
+// Checks refresh a cache, not an approved installation. Bind the installed
+// source and the files the manager can replace without running it in preflight.
+func (n NativeSoftware) updateCheckVersion(action, id string) (string, error) {
+	var source string
+	var files []string
+	var err error
+	if action == "software.language.check_updates" {
+		_, source, err = n.languageCheckSource(id)
+		files = []string{id + ".xml"}
+	} else {
+		_, source, err = n.pluginCheckSource(id)
+		files = []string{id + ".plg", id + ".plg.invalid"}
 	}
-	m, e := parsePlugin(old)
-	if e != nil || !catalog.ValidPluginSourceURL(m.Source, id) {
-		return Fields{}, errTarget
+	if err != nil {
+		return "", err
+	}
+	for _, name := range files {
+		cache, err := (softwareCacheEntry{n, "plugins", name}).read()
+		if err != nil {
+			return "", err
+		}
+		source += ":" + cache.generation
+	}
+	return hash(source), nil
+}
+
+func (n NativeSoftware) pluginCheckSource(id string) (pluginMetadata, string, error) {
+	old, err := n.registration(id)
+	if err != nil {
+		return pluginMetadata{}, "", err
+	}
+	m, err := parsePlugin(old)
+	if err != nil || !catalog.ValidPluginSourceURL(m.Source, id) {
+		return pluginMetadata{}, "", errTarget
+	}
+	return m, disk.Hash(old), nil
+}
+
+func (n NativeSoftware) CheckPlugin(ctx context.Context, id string) (Fields, error) {
+	if err := authorize(ctx, "software.plugin.check_updates", "plugin:"+id); err != nil {
+		return Fields{}, err
+	}
+	m, _, e := n.pluginCheckSource(id)
+	if e != nil {
+		return Fields{}, ErrNotApplied
 	}
 	cache := n.path("/tmp/plugins/" + id + ".plg")
 	marker := cache + ".invalid"
 	if protectedPluginCache(cache) != nil || protectedPluginCache(marker) != nil {
-		return Fields{}, errTarget
+		return Fields{}, ErrNotApplied
 	}
 	if e = n.runSoftwareChange(ctx, pluginTool, "check", id+".plg"); e != nil {
 		return Fields{}, e

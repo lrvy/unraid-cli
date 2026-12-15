@@ -1,8 +1,11 @@
 package server
 
 import (
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/lrvy/unraid-cli/internal/config"
 )
 
 func init() {
@@ -42,7 +45,7 @@ func testSoftwareWorkflow(t *testing.T, action string) {
 	pre, apply := paths(action)
 	f.state.Tokens[0].Targets = []string{"plugin:another"}
 	f.save()
-	if action == "software.language.check_updates" || action == "software.plugin.check_updates" || action == "software.community_apps.search" || action == "software.languages.get" {
+	if action == "software.community_apps.search" || action == "software.languages.get" {
 		check(t, f.req("POST", apply, f.admin, "", M{"input": in}), 403)
 		f.state.Tokens[0].Targets = []string{key}
 		f.save()
@@ -52,20 +55,16 @@ func testSoftwareWorkflow(t *testing.T, action string) {
 			if len(rows) != 1 || rows[0].(M)["id"] != "lang-de_DE" {
 				t.Fatal(got)
 			}
-			return
-		}
-		if action == "software.community_apps.search" {
-			if len(got["items"].([]any)) != 1 {
-				t.Fatal(got)
-			}
-			return
-		}
-		if got["values"].(M)["id"] != in["target"] {
+		} else if len(got["items"].([]any)) != 1 {
 			t.Fatal(got)
 		}
 		return
 	}
 	check(t, f.req("POST", pre, f.admin, "", M{"action": action, "input": in}), 403)
+	if action == "software.plugin.check_updates" || action == "software.language.check_updates" {
+		testSoftwareUpdateCheck(t, f, action, in, key)
+		return
+	}
 	f.state.Tokens[0].Targets = []string{key}
 	f.save()
 	if action == "software.plugins.update_all" || action == "software.plugins.remove_selected" {
@@ -113,5 +112,53 @@ func testSoftwareWorkflow(t *testing.T, action string) {
 		if out["status"] != "succeeded" || f.model.Calls["changePlugin"] != 1 {
 			t.Fatal(out)
 		}
+	}
+}
+
+func testSoftwareUpdateCheck(t *testing.T, f *domainsFixture, action string, in M, key string) {
+	pre, apply := paths(action)
+	cache := action + ":" + in["target"].(string)
+	f.state.Tokens[0].Grants = []config.Grant{{Action: action, Targets: []string{key}}}
+	session := f.mcpInit(f.admin)
+	for _, modes := range []struct{ global, software string }{{config.RO, config.RW}, {config.RW, config.RO}} {
+		f.state.Mode, f.state.Domains["software"] = modes.global, modes.software
+		f.save()
+		doc := check(t, f.req("GET", "/openapi.json", f.admin, "", nil), 200)
+		tools := f.mcpResult(f.admin, session, "tools/list", M{})["tools"].([]any)
+		if doc["paths"].(M)[apply] != nil || len(tools) != 0 {
+			t.Fatalf("refresh advertised under read-only ceiling: %+v", modes)
+		}
+		check(t, f.req("POST", pre, f.admin, "", M{"action": action, "input": in}), 403)
+		check(t, f.req("POST", apply, f.admin, "", M{"input": in}), 403)
+		if f.model.Calls["checkPlugin"] != 0 || f.model.Versions[cache] != "" {
+			t.Fatal("read-only request refreshed the cache")
+		}
+	}
+
+	f.state.Mode, f.state.Domains["software"] = config.RW, config.RW
+	f.save()
+	check(t, f.req("POST", apply, f.admin, "refresh", M{"input": in}), 409)
+	plan := f.domainPlan(action, in)
+	check(t, f.req("POST", apply, f.admin, "", M{"plan": plan, "input": in}), 422)
+	f.model.Versions[key] = "1"
+	check(t, f.req("POST", apply, f.admin, "stale", M{"plan": plan, "input": in}), 409)
+	plan = f.domainPlan(action, in)
+	if f.model.Calls["checkPlugin"] != 0 || f.model.Versions[cache] != "" {
+		t.Fatal("planning or rejected execution refreshed the cache")
+	}
+
+	run := f.domainApply(action, in, plan, "refresh")
+	row := run["results"].([]any)[0].(M)
+	evidence := row["evidence"].(M)
+	digest := f.model.Versions[cache]
+	want := M{"id": in["target"], "installed": "1", "available": "2", "sha256": digest}
+	if run["status"] != "succeeded" || row["target"] != key || run["request_id"] != "refresh" || len(digest) != 64 ||
+		evidence["ref"] != digest || !reflect.DeepEqual(evidence["values"], want) {
+		t.Fatal(run)
+	}
+	lookup := check(t, f.req("GET", "/runs/by-request/refresh", f.admin, "", nil), 200)
+	replay := f.domainApply(action, in, plan, "refresh")
+	if !reflect.DeepEqual(lookup, run) || !reflect.DeepEqual(replay, run) || f.model.Calls["checkPlugin"] != 1 || f.model.Calls["changePlugin"] != 0 {
+		t.Fatal("refresh did not replay a single manager check", replay)
 	}
 }

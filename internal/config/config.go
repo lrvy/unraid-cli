@@ -105,11 +105,13 @@ type State struct {
 	NotificationReceiptURL string                `json:"notification_receipt_url,omitempty"`
 }
 
+const stateVersion = 2
+
 func Default() State {
-	return State{Version: 1, PolicyVersion: 1, Mode: RO, Listen: "127.0.0.1:19443", Domains: map[string]string{}}
+	return State{Version: stateVersion, PolicyVersion: 1, Mode: RO, Listen: "127.0.0.1:19443", Domains: map[string]string{}}
 }
 func (s State) validateAndNormalize() error {
-	if s.Version != 1 || s.PolicyVersion == 0 || s.Mode != RO && s.Mode != RW || s.Listen == "" || (s.Cert == "") != (s.Key == "") {
+	if s.Version != stateVersion || s.PolicyVersion == 0 || s.Mode != RO && s.Mode != RW || s.Listen == "" || (s.Cert == "") != (s.Key == "") {
 		return errors.New("invalid state settings")
 	}
 	for _, m := range s.Domains {
@@ -171,6 +173,7 @@ func Save(dir string, s State) error {
 }
 func Load(dir string) (State, error) {
 	s := Default()
+	s.Version = 1 // A missing version predates write-classified update checks.
 	f, e := os.Open(filepath.Join(dir, "state.json"))
 	if e != nil {
 		return s, e
@@ -181,6 +184,16 @@ func Load(dir string) (State, error) {
 	e = d.Decode(&s)
 	if e == nil && d.Decode(&struct{}{}) != io.EOF {
 		e = errors.New("trailing data in state file")
+	}
+	if e == nil && s.Version == 1 {
+		// Explicit grants to these IDs were issued for reads. Require a new
+		// grant for the write; preserve nil (all actions) vs empty (none).
+		for i := range s.Tokens {
+			t := &s.Tokens[i]
+			t.Actions = slices.DeleteFunc(t.Actions, catalog.SoftwareUpdateCheck)
+			t.Grants = slices.DeleteFunc(t.Grants, func(g Grant) bool { return catalog.SoftwareUpdateCheck(g.Action) })
+		}
+		s.Version = stateVersion
 	}
 	if e == nil {
 		e = s.validateAndNormalize()

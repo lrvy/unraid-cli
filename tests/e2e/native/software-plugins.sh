@@ -157,8 +157,9 @@ installed_version() {
 }
 check_update() {
     local id=$1 old=$2 next=$3
-    cli call software.plugin.check_updates --input "$(target "$id")" | jq -e --arg id "$id" --arg old "$old" --arg next "$next" \
-        --arg hash "$(digest "$root/v$next/$id.plg")" '.values|.id==$id and .installed==$old and .available==$next and .sha256==$hash' >/dev/null
+    single software.plugin.check_updates "$(target "$id")" "$id"
+    jq -e --arg id "$id" --arg old "$old" --arg next "$next" \
+        --arg hash "$(digest "$root/v$next/$id.plg")" '.results[0].evidence.values|.id==$id and .installed==$old and .available==$next and .sha256==$hash' "$root/result" >/dev/null
     cmp "/tmp/plugins/$id.plg" "$root/v$next/$id.plg"
 }
 stage=inventory
@@ -222,8 +223,9 @@ readcli call software.languages.get --input '{"target":"lang-en_US"}' | jq -e '.
 cp "$root/lang2/$lid.xml" "$root/published/"
 cp "$root/lang2/$lid.zip" "$root/published/"
 start_agent v3 2
-cli call software.language.check_updates --input "$(target "$lid")" | jq -e --arg id "$lid" --arg hash "$(digest "$root/lang2/$lid.xml")" \
-    '.values=={id:$id,installed:"1",available:"2",sha256:$hash}' >/dev/null
+single software.language.check_updates "$(target "$lid")" "$lid"
+jq -e --arg id "$lid" --arg hash "$(digest "$root/lang2/$lid.xml")" \
+    '.results[0].evidence.values=={id:$id,installed:"1",available:"2",sha256:$hash}' "$root/result" >/dev/null
 cmp "/tmp/plugins/$lid.xml" "$root/lang2/$lid.xml"
 single software.language.update "$(target "$lid")" "$lid"
 verify_language 2

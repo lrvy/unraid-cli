@@ -122,13 +122,25 @@ func TestNativeSoftwarePLGLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	seedRegistration(t, n, "demo.plg", testPLG("demo", "2.0", url))
-	got, e := n.CheckPlugin(ctx, "demo")
-	if e != nil || got.Values["available"] != "2.1" || got.Values["installed"] != "2.0" {
+	const check = "software.plugin.check_updates"
+	before := calls
+	version, e := n.PluginVersion(ctx, check, "plugin:demo", "")
+	if e != nil || version == "" || calls != before {
+		t.Fatal("check preflight", e, calls)
+	}
+	if _, e = n.CheckPlugin(ctx, "demo"); e == nil || calls != before {
+		t.Fatal("ungranted check reached the manager")
+	}
+	got, e := n.CheckPlugin(grant(check), "demo")
+	if e != nil || got.Values["available"] != "2.1" || got.Values["installed"] != "2.0" || got.Values["sha256"] != hash(manifest) {
 		t.Fatal(got, e)
+	}
+	if next, err := n.PluginVersion(ctx, check, "plugin:demo", ""); err != nil || next == version || calls != before+1 {
+		t.Fatal("refresh did not change the planned cache generation", err)
 	}
 	marker := n.path("/tmp/plugins/demo.plg.invalid")
 	osFixtureWrite(t, marker, `{"version":"2.2","category":"integrity"}`)
-	rejected, err := n.CheckPlugin(ctx, "demo")
+	rejected, err := n.CheckPlugin(grant(check), "demo")
 	if err != nil || rejected.Values["status"] != "validation_failed" || rejected.Values["rejected_version"] != "2.2" {
 		t.Fatal(rejected, err)
 	}
@@ -287,6 +299,7 @@ func TestNativeSoftwareCommunityCacheFormats(t *testing.T) {
 func TestNativePluginCheckCacheOwnership(t *testing.T) {
 	n := softwareFixture(t)
 	id := "fixture"
+	ctx := WithGrant(t.Context(), "software.plugin.check_updates", []string{"plugin:" + id})
 	seedRegistration(t, n, id+".plg", testPLG(id, "1", "https://example.org/fixture.plg"))
 	cache := n.path("/tmp/plugins/" + id + ".plg")
 	marker := cache + ".invalid"
@@ -310,7 +323,7 @@ func TestNativePluginCheckCacheOwnership(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if _, err := n.CheckPlugin(t.Context(), id); err == nil {
+			if _, err := n.CheckPlugin(ctx, id); err == nil {
 				t.Fatal("unprotected destination accepted")
 			}
 		})
@@ -318,7 +331,7 @@ func TestNativePluginCheckCacheOwnership(t *testing.T) {
 	if err := os.Chmod(filepath.Dir(cache), 0777); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.CheckPlugin(t.Context(), id); err == nil {
+	if _, err := n.CheckPlugin(ctx, id); err == nil {
 		t.Fatal("writable plugin cache directory accepted")
 	}
 }

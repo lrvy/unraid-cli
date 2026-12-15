@@ -109,3 +109,37 @@ func TestLegacyGrantRoundTrip(t *testing.T) {
 		t.Fatal("legacy action/target product changed")
 	}
 }
+
+func TestUpdateChecksRequireNewWriteGrants(t *testing.T) {
+	dir := t.TempDir()
+	state := Default()
+	state.Version = 1
+	state.Mode = RW
+	check := Grant{Action: "software.language.check_updates", Targets: []string{"plugin:lang-de_DE"}}
+	inventory := Grant{Action: "software.languages.get", Targets: check.Targets}
+	state.Tokens = []Token{
+		{ID: "legacy", Hash: disk.Hash([]byte("legacy")), Actions: []string{"software.plugin.check_updates"}},
+		{ID: "paired", Hash: disk.Hash([]byte("paired")), Grants: []Grant{check, inventory}},
+	}
+	if err := disk.Save(filepath.Join(dir, "state.json"), state); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if actions := got.Tokens[0].Actions; actions == nil || len(actions) != 0 {
+		t.Fatal("legacy read grant was not removed")
+	}
+	if !reflect.DeepEqual(got.Tokens[1].Grants, []Grant{inventory}) || !slices.Equal(got.Tokens[1].Actions, []string{inventory.Action}) {
+		t.Fatal("expected only the inventory grant to survive")
+	}
+	got.Tokens[1].Grants = []Grant{check, inventory}
+	if err := Save(dir, got); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(dir)
+	if err != nil || !reflect.DeepEqual(reloaded.Tokens[1].Grants, got.Tokens[1].Grants) {
+		t.Fatal("explicit write grant did not survive reload", err)
+	}
+}

@@ -110,6 +110,15 @@ func domainActions() []Action {
 			}
 		}
 		a := Action{ID: id, Effect: effect, Target: kind, Input: Object(p, req...), Output: out, Preflight: effect != "read", Evidence: evidence}
+		if SoftwareUpdateCheck(id) {
+			a.Summary = evidence
+			values := Object(props{"id": Str, "installed": Str, "available": Str, "sha256": pattern(`^[0-9a-f]{64}$`)}, "id", "installed", "available", "sha256")
+			if id == "software.plugin.check_updates" {
+				values.Properties["status"] = pattern(`^validation_failed$`)
+				values.Properties["rejected_version"] = Str
+			}
+			a.Output = runSchema(Object(props{"ref": Str, "values": values}, "ref", "values"))
+		}
 		switch id {
 		case "vm.memory.update", "vm.vcpu.update", "vm.list.get", "vm.usage.get", "vm.autostart.update", "vm.snapshot.create", "vm.snapshot.list", "vm.snapshot.revert", "vm.snapshot.delete", "vm.lifecycle.start", "vm.lifecycle.stop", "vm.lifecycle.pause", "vm.lifecycle.resume", "vm.lifecycle.force_stop":
 			a.Requires = []string{"virsh"}
@@ -338,12 +347,12 @@ func domainActions() []Action {
 	write("software.plugin.inactive.delete", "plugin", props{"state": archiveState, "sha256": archiveDigest, "confirm": Bool}, []string{"state", "sha256", "confirm"}, "Approved inactive manifest removed from the selected native archive with matching digest")
 	read("software.plugins.get", "plugin", Object(props{"items": {Type: "array", Items: &Str}, "versions": obj}, "items", "versions"), "Installed plugin IDs and versions read from native registrations")
 	read("software.plugin.list", "host", Object(props{"items": {Type: "array", Items: &Str}, "versions": obj}, "items", "versions"), "Installed plugin IDs and versions for every plugin")
-	read("software.plugin.check_updates", "plugin", fields, "Native check and downloaded manifest version for the registered plugin")
+	write("software.plugin.check_updates", "plugin", nil, nil, "Run the plugin manager to refresh the cached manifest and report installed and available versions and SHA-256")
 	write("software.plugin.install_url", "plugin", props{"url": pattern(`^https://[^[:space:]]+$`)}, []string{"url"}, "Approved HTTPS source, pinned digest, installed registration and version")
 	write("software.plugin.update", "plugin", nil, nil, "Newer checked manifest matched to administrator approval and registered version")
 	write("software.plugin.install_language", "plugin", nil, nil, "Approved language XML and archive, registration and extracted payload digests")
 	read("software.languages.get", "plugin", items(Object(props{"id": Str, "locale": Str, "version": Str, "source": Str}, "id", "locale", "version", "source")), "Installed language pack directories and native XML registrations")
-	read("software.language.check_updates", "plugin", fields, "Native language update check, installed and available versions, and the cached XML digest")
+	write("software.language.check_updates", "plugin", nil, nil, "Run the language manager to refresh the cached XML and report installed and available versions and SHA-256")
 	write("software.language.update", "plugin", nil, nil, "Newer checked XML, approved ZIP, updated registration and extracted translation files")
 	write("software.language.local.add", "plugin", nil, nil, "Local developer ZIP applied to the selected locale, merged translations and native developer registration verified")
 	write("software.language.local.remove", "plugin", nil, nil, "Inactive developer language removed from runtime, native registration and caches")

@@ -57,24 +57,29 @@ func languageHTTPS(raw string) bool {
 	return len(raw) <= 2048 && languageFetchURL.MatchString(raw) && e == nil && u.Hostname() != "" && u.Path != "" && u.Path != "/"
 }
 
-func (n NativeSoftware) CheckLanguage(ctx context.Context, id string) (Fields, error) {
+func (n NativeSoftware) languageCheckSource(id string) (checkedLanguage, string, error) {
 	pack, err := n.installedLanguage(id)
 	if err != nil || pack.Source != "registered" {
-		return Fields{}, errTarget
+		return checkedLanguage{}, "", errTarget
 	}
 	cur, err := regular(n.path(installed + "/" + id + ".xml"))
 	if err != nil {
-		return Fields{}, err
+		return checkedLanguage{}, "", err
 	}
 	old, err := releaseLanguage(cur, id)
-	if err != nil {
+	return old, disk.Hash(cur), err
+}
+
+func (n NativeSoftware) CheckLanguage(ctx context.Context, id string) (Fields, error) {
+	if err := authorize(ctx, "software.language.check_updates", "plugin:"+id); err != nil {
 		return Fields{}, err
 	}
+	old, _, err := n.languageCheckSource(id)
 	cache := n.path("/tmp/plugins/" + id + ".xml")
-	if err = protectedPluginCache(cache); err != nil {
-		return Fields{}, err
+	if err != nil || protectedPluginCache(cache) != nil {
+		return Fields{}, ErrNotApplied
 	}
-	if _, err = n.Tool.run(ctx, languageManager, "check", pack.Locale); err != nil {
+	if _, err = n.Tool.run(ctx, languageManager, "check", strings.TrimPrefix(id, "lang-")); err != nil {
 		return Fields{}, err
 	}
 	doc, err := regular(cache)

@@ -206,9 +206,23 @@ func TestCheckedLanguageUpdate(t *testing.T) {
 		}
 		return "", nil
 	}
-	results, err := n.CheckLanguage(t.Context(), id)
-	if err != nil || results.Values["id"] != id || results.Values["installed"] != "1" || results.Values["available"] != "2" {
+	const check = "software.language.check_updates"
+	version, err := n.PluginVersion(t.Context(), check, key, "")
+	if err != nil || version == "" {
+		t.Fatal("language check preflight", err)
+	}
+	if _, err := n.CheckLanguage(ctx, id); err == nil {
+		t.Fatal("update grant allowed a language check")
+	}
+	if _, err := os.Lstat(paths[4]); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("check preflight or denied check populated the cache")
+	}
+	results, err := n.CheckLanguage(WithGrant(t.Context(), check, []string{key}), id)
+	if err != nil || results.Values["id"] != id || results.Values["installed"] != "1" || results.Values["available"] != "2" || results.Values["sha256"] != hash(next) {
 		t.Fatal(results, err)
+	}
+	if after, err := n.PluginVersion(t.Context(), check, key, ""); err != nil || after == version {
+		t.Fatal("refresh did not change the planned cache generation", err)
 	}
 	osFixtureWrite(t, paths[4], old)
 	if _, err = n.PluginVersion(ctx, action, key, ""); err == nil {

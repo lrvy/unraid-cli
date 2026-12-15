@@ -46,7 +46,9 @@ The following table retains the early milestone cases and selected hardware upda
 | shares | `shares.config.update` | write | share | allowed fields in share cfg | yes | no |
 | shares | `shares.files.list` | read | share | opened share root under /mnt/user | yes | no |
 | shares | `shares.list.get` | read | share | share config directory | yes | no |
+| software | `software.language.check_updates` | write | plugin | language manager refreshes cached XML; versions and SHA-256 in receipt | yes | no |
 | software | `software.os_update.check` | read | host | installed version + local update cache | yes | no |
+| software | `software.plugin.check_updates` | write | plugin | plugin manager refreshes cached manifest; versions and SHA-256 in receipt | yes | no |
 | software | `software.plugin.install` | write | plugin | digest-pinned local manifest + plugin manager | yes | no |
 | software | `software.plugin.remove` | write | plugin | digest-pinned local manifest + plugin manager | yes | no |
 | software | `software.plugins.get` | read | plugin | installed plugin manifests | yes | no |

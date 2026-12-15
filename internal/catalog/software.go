@@ -8,6 +8,11 @@ import (
 	"slices"
 )
 
+// SoftwareUpdateCheck identifies the two manager checks that replace a cached manifest.
+func SoftwareUpdateCheck(id string) bool {
+	return id == "software.plugin.check_updates" || id == "software.language.check_updates"
+}
+
 // The native plugin manager passes this literal URL to its downloader.
 var pluginHTTPSURL = regexp.MustCompile(`^https://(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+\])(?::[0-9]+)?/[a-zA-Z0-9./_%:~+-]+$`)
 

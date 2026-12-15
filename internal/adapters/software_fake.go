@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/lrvy/unraid-cli/internal/catalog"
 )
 
 func (f FakeSoftware) PluginInventory(ctx context.Context, id string) (PluginInventory, error) {
@@ -36,6 +38,14 @@ func (f FakeSoftware) PluginVersion(ctx context.Context, action, key, raw string
 		}
 		return hash(f.Versions[key] + ":" + id), nil
 	}
+	if catalog.SoftwareUpdateCheck(action) {
+		defer f.locked("version")()
+		id := strings.TrimPrefix(key, "plugin:")
+		if !f.Installed[id] || f.Versions[key] == "" {
+			return "", errTarget
+		}
+		return hash(f.Versions[key] + ":" + f.Versions[action+":"+id]), nil
+	}
 	return f.Version(ctx, key)
 }
 func (f FakeSoftware) ChangePlugin(ctx context.Context, action, id, raw string) (Reference, error) {
@@ -54,14 +64,22 @@ func (f FakeSoftware) ChangePlugin(ctx context.Context, action, id, raw string) 
 	})
 }
 func (f FakeSoftware) CheckLanguage(ctx context.Context, id string) (Fields, error) {
-	return f.CheckPlugin(ctx, id)
+	return f.checkUpdates(ctx, "software.language.check_updates", id)
 }
 func (f FakeSoftware) CheckPlugin(ctx context.Context, id string) (Fields, error) {
+	return f.checkUpdates(ctx, "software.plugin.check_updates", id)
+}
+func (f FakeSoftware) checkUpdates(ctx context.Context, action, id string) (Fields, error) {
 	defer f.locked("checkPlugin")()
+	if err := authorize(ctx, action, "plugin:"+id); err != nil {
+		return Fields{}, err
+	}
 	if !f.Installed[id] {
 		return Fields{}, errTarget
 	}
-	return Fields{map[string]string{"id": id, "installed": f.Versions["plugin:"+id], "available": "2"}}, nil
+	digest := hash(id + ":2")
+	f.Versions[action+":"+id] = digest
+	return Fields{map[string]string{"id": id, "installed": f.Versions["plugin:"+id], "available": "2", "sha256": digest}}, nil
 }
 func (f FakeSoftware) osGeneration(action string, selected []PreparedOSRelease) (generation, intent string, err error) {
 	boot, installed, target := f.Versions["host"], f.OS["installed"], f.OS["target"]

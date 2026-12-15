@@ -150,7 +150,7 @@ func (s *Server) version(ctx context.Context, op operation, key string, before m
 		version, e = s.Software.OSRefreshVersion(ctx)
 	case "software.os_update.apply", "software.os_rollback":
 		version, e = s.osApplyVersion(ctx, op)
-	case "software.plugin.install", "software.plugin.remove", "software.plugin.update", "software.plugin.install_url", "software.plugin.install_language", "software.language.remove", "software.language.update", "software.language.local.add", "software.language.local.remove", "software.plugin.reinstall", "software.plugins.update_all", "software.plugins.remove_selected":
+	case "software.plugin.check_updates", "software.language.check_updates", "software.plugin.install", "software.plugin.remove", "software.plugin.update", "software.plugin.install_url", "software.plugin.install_language", "software.language.remove", "software.language.update", "software.language.local.add", "software.language.local.remove", "software.plugin.reinstall", "software.plugins.update_all", "software.plugins.remove_selected":
 		raw, _ := op.input["url"].(string)
 		version, e = s.Software.PluginVersion(ctx, op.a.ID, key, raw)
 	case catalog.FSCheckStart, catalog.FSCheckCancel:
@@ -411,10 +411,6 @@ func (s *Server) domainRead(ctx context.Context, op operation) (any, error) {
 		return s.softwareInventory(ctx, "")
 	case "software.languages.get":
 		return scopedList(ctx, id, s.Software.Languages, func(v adapters.LanguagePack) string { return v.ID })
-	case "software.language.check_updates":
-		return s.Software.CheckLanguage(ctx, id)
-	case "software.plugin.check_updates":
-		return s.Software.CheckPlugin(ctx, id)
 	case "software.os_update.check":
 		return s.Software.OSUpdate(ctx)
 	case "hardware.pci.devices.get", "hardware.drivers.get", "hardware.processes.get", "hardware.hardware_profile.get":
@@ -703,6 +699,19 @@ func (s *Server) change(ctx context.Context, op operation) (adapters.Reference, 
 			return adapters.Reference{}, adapters.ErrNotApplied
 		}
 		return s.Software.StageNextboot(ctx, id, target, expected)
+	case "software.plugin.check_updates", "software.language.check_updates":
+		check := s.Software.CheckPlugin
+		if op.a.ID == "software.language.check_updates" {
+			check = s.Software.CheckLanguage
+		}
+		observed, err := check(ctx, id)
+		if err != nil {
+			return adapters.Reference{}, err
+		}
+		if observed.Values["id"] != id {
+			return adapters.Reference{}, errors.New("update check target mismatch")
+		}
+		return adapters.Reference{Ref: observed.Values["sha256"], Values: observed.Values}, nil
 	case "software.plugin.inactive.delete":
 		return s.Software.DeleteInactive(ctx, id, op.input["state"].(string), op.input["sha256"].(string))
 	case "software.community_apps.install":
