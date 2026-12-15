@@ -63,27 +63,6 @@ func (s *Server) softwareInventory(ctx context.Context, id string) (adapters.Plu
 	}
 	return out, nil
 }
-func (s *Server) changeSelectedPlugins(w http.ResponseWriter, ctx context.Context, op operation, rec runs.Run) {
-	for _, key := range op.targets {
-		ref, e := s.Software.ChangePlugin(adapters.WithGrant(ctx, op.a.ID, []string{key}), op.a.ID, strings.TrimPrefix(key, "plugin:"), "")
-		r := runs.Result{Target: key, Status: "unknown"}
-		if e == nil && ref.Ref != "" {
-			r.Status, r.Evidence = "succeeded", ref
-		} else if errors.Is(e, adapters.ErrNotApplied) {
-			r.Status = "failed"
-		}
-		rec.Results = append(rec.Results, r)
-		rec.Status = "running"
-		if len(rec.Results) == len(op.targets) {
-			rec.Status = runs.Final(rec.Results)
-		}
-		if e = s.runs.Save(rec); e != nil {
-			internal(w)
-			return
-		}
-	}
-	actionReply(w, op.a, rec)
-}
 
 // A prepared_request is the caller's idempotency key. Look up exactly that
 // subject's private record, including after an agent restart.

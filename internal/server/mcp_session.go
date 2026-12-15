@@ -117,23 +117,18 @@ func (ss *mcpSessions) remove(id string) {
 
 type mcpSessionKey struct{}
 
-func (s *Server) bindMCPSession(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+func (s *Server) bindMCPSession(r *http.Request) (*http.Request, *requestFailure) {
 	ids := r.Header.Values(mcpSessionHeader)
 	if len(ids) == 0 && r.Method == http.MethodPost {
 		// Only initialize can proceed without a session (checked after decoding).
-		return r, true
+		return r, nil
 	}
 	if len(ids) != 1 || ids[0] == "" {
-		fail(w, 400, "session", "one MCP session ID required")
-		return nil, false
+		return nil, &requestFailure{400, "session", "one MCP session ID required"}
 	}
 	session, status := s.mcpSessions.use(ids[0], auth.From(r.Context()), s.Now(), true)
 	if status != http.StatusOK {
-		if status == http.StatusUnauthorized {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-		}
-		fail(w, status, "session", "invalid MCP session")
-		return nil, false
+		return nil, &requestFailure{status, "session", "invalid MCP session"}
 	}
-	return r.WithContext(context.WithValue(r.Context(), mcpSessionKey{}, session)), true
+	return r.WithContext(context.WithValue(r.Context(), mcpSessionKey{}, session)), nil
 }

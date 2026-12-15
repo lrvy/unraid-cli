@@ -31,7 +31,10 @@ func observeRun(rec runs.Run) bool {
 }
 
 func missingResults(rec runs.Run) bool {
-	return (rec.Status == "pending" || rec.Status == "running") && len(rec.Results) < len(rec.Targets)
+	// Always reconcile an abandoned batch, even if its last result was
+	// synced before the final status. A wildcard selector is not a member.
+	return (rec.Status == "pending" || rec.Status == "running") &&
+		(independentMembers(rec.Action) && rec.PolicyVersion != 0 || len(rec.Results) < len(rec.Targets))
 }
 
 func (s *Server) replyExisting(w http.ResponseWriter, ctx context.Context, a catalog.Action, rec runs.Run) {
@@ -57,11 +60,15 @@ func (s *Server) replyExisting(w http.ResponseWriter, ctx context.Context, a cat
 			for _, result := range rec.Results {
 				observed[result.Target] = true
 			}
-			for _, target := range rec.Targets {
+			// New batches checkpoint one handoff at a time. Never infer
+			// non-dispatch for that handoff or for legacy receipts.
+			batch := rec.PolicyVersion != 0 && independentMembers(rec.Action)
+			for _, target := range rec.DispatchTargets() {
 				if !observed[target] {
-					rec.Results = append(rec.Results, runs.Result{Target: target, Status: "unknown"})
+					rec.Results = append(rec.Results, runs.Result{Target: target, Status: "unknown", NotStarted: batch && target != rec.Dispatching})
 				}
 			}
+			rec.Dispatching = ""
 			rec.Status = runs.Final(rec.Results)
 			if s.runs.Save(rec) != nil {
 				internal(w)

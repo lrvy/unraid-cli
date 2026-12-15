@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"time"
 
 	"github.com/lrvy/unraid-cli/internal/adapters"
 	"github.com/lrvy/unraid-cli/internal/auth"
@@ -109,12 +110,14 @@ func (s *Server) runWorkflow(w http.ResponseWriter, r *http.Request, workflow, n
 }
 
 type operation struct {
-	a             catalog.Action
-	sub           auth.Subject
-	input         M
-	hash          string
-	versions      map[string]string
-	targets, argv []string
+	a                catalog.Action
+	sub              auth.Subject
+	input            M
+	hash, policyHash string
+	versions         map[string]string
+	expires          time.Time
+	containers       []adapters.Container
+	targets, argv    []string
 }
 
 func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {

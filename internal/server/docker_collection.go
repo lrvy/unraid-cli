@@ -9,7 +9,6 @@ import (
 	"github.com/lrvy/unraid-cli/internal/catalog"
 	"github.com/lrvy/unraid-cli/internal/disk"
 	"github.com/lrvy/unraid-cli/internal/runs"
-	"net/http"
 	"slices"
 	"strings"
 )
@@ -66,15 +65,20 @@ func (s *Server) dockerCollectionRows(ctx context.Context, op operation, keys []
 	return d.LifecycleCollection(ctx, dockerCollectionVerb(op.a.ID))
 }
 
-func (s *Server) dockerCollectionVersion(ctx context.Context, op operation, key string, before map[string]adapters.Container) (string, error) {
+func (s *Server) dockerCollectionVersion(ctx context.Context, op operation, key string, before *[]adapters.Container) (string, error) {
 	rows, e := s.dockerCollectionRows(ctx, op, []string{key})
 	if e != nil {
 		return "", e
 	}
+	if before != nil {
+		*before = append(*before, rows...)
+	}
+	seen := make(map[string]bool, len(rows))
 	for _, row := range rows {
-		if before != nil {
-			before[row.ID] = row
+		if seen[row.ID] || row.ID == "" || row.Version == "" {
+			return "", errDockerManagement
 		}
+		seen[row.ID] = true
 		if op.a.ID == "docker.containers.rebuild_all" {
 			op.versions[row.ID] = row.Version
 		}
@@ -85,69 +89,29 @@ func (s *Server) dockerCollectionVersion(ctx context.Context, op operation, key 
 	b, e := json.Marshal(rows)
 	return disk.Hash(b), e
 }
-func (s *Server) executeDockerCollection(w http.ResponseWriter, ctx context.Context, op operation, rec runs.Run, before map[string]adapters.Container) {
-	// Bind one exact member grant only after checking the full selected set.
-	verb := dockerCollectionVerb(op.a.ID)
-	rows, e := s.dockerCollectionRows(ctx, op, op.targets)
-	same := e == nil && len(rows) == len(before)
-	for _, row := range rows {
-		if prior, exists := before[row.ID]; !exists || row.Version != prior.Version {
-			same = false
-			break
+
+// Update and rebuild pins cover deployment inputs, not just Engine inspect.
+// Their native calls also enforce the pinned version at replacement time.
+func (s *Server) currentDockerMember(ctx context.Context, op operation, row adapters.Container) bool {
+	switch op.a.ID {
+	case "docker.containers.update_all":
+		if _, ok := s.Docker.(dockerBulkUpdater); !ok {
+			return false
 		}
+		rows, err := s.dockerCollectionRows(ctx, op, op.targets)
+		return err == nil && slices.Contains(rows, row)
+	case "docker.containers.rebuild_all":
+		rows, err := s.dockerCollectionRows(ctx, op, []string{row.ID})
+		return err == nil && rows[0] == row
+	default:
+		c, err := s.Docker.Inspect(ctx, row.ID)
+		return err == nil && c.ID == row.ID && c.Version == row.Version
 	}
-	if !same {
-		rec.Status = "failed"
-	} else {
-		for _, row := range rows {
-			// Another local controller can still change the container after preflight.
-			result := runs.Result{Target: row.ID, Status: "failed"}
-			if verb == "update" || verb == "rebuild" {
-				var ref adapters.Reference
-				var err error
-				if verb == "rebuild" {
-					keys := []string{row.ID}
-					if row.NetworkProvider != "" {
-						keys = append(keys, row.NetworkProvider)
-					}
-					ref, err = s.Docker.(dockerRebuilder).RebuildMember(adapters.WithGrant(ctx, op.a.ID, keys), row.ID, row.NetworkProvider, row.Version)
-				} else {
-					updater, ok := s.Docker.(dockerBulkUpdater)
-					if !ok {
-						internal(w)
-						return
-					}
-					ref, err = updater.UpdateMember(adapters.WithGrant(ctx, op.a.ID, op.targets), row.ID, row.Version)
-				}
-				if err == nil && ref.Ref != "" {
-					result.Status = "succeeded"
-					result.Evidence = ref
-				} else if !errors.Is(err, adapters.ErrNotApplied) {
-					result.Status = "unknown"
-				}
-			} else if c, e := s.Docker.Inspect(ctx, row.ID); e == nil && c.ID == row.ID && c.Version == row.Version {
-				change := s.Docker.Change(ctx, row.ID, verb)
-				result = s.verify(ctx, row.ID, verb, row, change)
-			}
-			rec.Results = append(rec.Results, result)
-			rec.Status = "running"
-			if s.runs.Save(rec) != nil {
-				internal(w)
-				return
-			}
-		}
-		rec.Status = runs.Final(rec.Results)
-	}
-	if s.runs.Save(rec) != nil {
-		internal(w)
-		return
-	}
-	actionReply(w, op.a, rec)
 }
 
 // Store provider IDs separately from write targets. Crash recovery can then
 // report unknown writes only for the containers that might have been replaced.
-func rebuildReceiptProviders(before map[string]adapters.Container) []string {
+func rebuildReceiptProviders(before []adapters.Container) []string {
 	var providers []string
 	for _, row := range before {
 		if row.NetworkProvider != "" && !slices.Contains(providers, row.NetworkProvider) {
@@ -159,5 +123,6 @@ func rebuildReceiptProviders(before map[string]adapters.Container) []string {
 }
 
 func permittedRun(sub auth.Subject, a catalog.Action, rec runs.Run) bool {
-	return permittedQueueReceipt(sub, a, rec) && permitted(sub, a, rec.Targets) && (len(rec.NetworkProviders) == 0 || permitted(sub, a, rec.NetworkProviders))
+	return permittedQueueReceipt(sub, a, rec) && permitted(sub, a, rec.Targets) &&
+		(len(rec.Members) == 0 || permitted(sub, a, rec.Members)) && (len(rec.NetworkProviders) == 0 || permitted(sub, a, rec.NetworkProviders))
 }

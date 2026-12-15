@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/lrvy/unraid-cli/internal/adapters"
@@ -38,41 +37,39 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request, plan string, op
 		fail(w, 409, "management_route", "route includes the active client connection")
 		return
 	}
-	before := map[string]adapters.Container{}
 	op.versions = make(map[string]string)
+	op.policyHash = op.sub.State.Fingerprint()
 	if op.a.Preflight {
-		if !s.checkPlan(w, r.Context(), plan, op, before) {
+		if !s.checkPlan(w, r.Context(), plan, &op) {
 			return
 		}
 	} else if _, _, err := s.selectBackend(op.a, s.registry.Refresh(r.Context())); err != nil {
 		backendError(w, err)
 		return
 	}
-	// Native preflight can take time. Reload local grants immediately before
-	// recording the dispatch decision, including when a second agent was active.
-	fresh, ok := s.recheckMutation(w, r, op)
-	if !ok {
+	release := s.claimResources(w, op)
+	if release == nil {
 		return
 	}
-	r = fresh
-	if auth.From(r.Context()).State.Fingerprint() != op.sub.State.Fingerprint() {
-		fail(w, 409, "stale", "policy changed before dispatch")
-		return
-	}
-	rec := runs.Run{ID: id, RequestID: key, Owner: op.sub.ID, Action: op.a.ID, Targets: op.targets, InputHash: op.hash, Created: s.Now(), Status: "pending", Results: []runs.Result{}}
+	defer release()
+	rec := runs.Run{ID: id, RequestID: key, Owner: op.sub.ID, Action: op.a.ID, Targets: op.targets, InputHash: op.hash, Status: "pending", Results: []runs.Result{}}
 	if isQueuedMkdir(op) {
 		job, _ := op.input["job"].(string)
 		rec = mkdirRunResults(rec, "pending", adapters.Reference{Values: map[string]string{"original_job": job}})
 	}
-	if op.a.ID == "docker.containers.rebuild_all" && op.targets[0] != "*" {
-		rec.NetworkProviders = rebuildReceiptProviders(before)
+	if op.a.Workflow() == "docker.containers" && op.targets[0] == "*" {
+		rec.Members = make([]string, len(op.containers))
+		for i, row := range op.containers {
+			rec.Members[i] = row.ID
+		}
+	} else if op.a.ID == "docker.containers.rebuild_all" {
+		rec.NetworkProviders = rebuildReceiptProviders(op.containers)
 	}
 	if op.a.ID == "system.notifications.send" {
 		rec.Results = []runs.Result{notificationIntent(op.sub.State.NotificationReceiptURL)}
 	}
-	// From this point onward, a retry returns this record and never dispatches.
-	if s.runs.Save(rec) != nil {
-		internal(w)
+	if failure := s.admitMutation(r, op, &rec, slices.Concat(rec.Members, rec.NetworkProviders)); failure != nil {
+		failure.reply(w)
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
@@ -81,45 +78,19 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request, plan string, op
 		s.launchFlash(w, ctx, op, rec, lease)
 		return
 	}
-	switch op.a.ID {
-	case "docker.containers.start_all", "docker.containers.stop_all", "docker.containers.pause_all", "docker.containers.unpause_all", "docker.containers.update_all", "docker.containers.rebuild_all":
-		s.executeDockerCollection(w, ctx, op, rec, before)
+	if independentMembers(op.a.ID) {
+		s.executeMembers(w, r, op, rec)
 		return
-	case "docker.lifecycle.start", "docker.lifecycle.stop", "docker.lifecycle.restart", "docker.lifecycle.pause", "docker.lifecycle.unpause", "docker.container.remove", "docker.container.exec", "system.exec.host":
+	}
+	switch op.a.ID {
+	case "system.exec.host", "docker.container.exec":
+		rec.Results = []runs.Result{s.executeCommand(ctx, op, op.targets[0])}
+		s.finishMembers(w, op, rec, nil)
 	case "system.notifications.send":
 		s.sendNotification(w, ctx, op, rec)
-		return
 	default:
 		s.executeDomain(w, ctx, op, rec)
-		return
 	}
-	for _, t := range op.targets {
-		var res runs.Result
-		if op.a.ID == "system.exec.host" || op.a.ID == "docker.container.exec" {
-			res = s.executeCommand(ctx, op, t)
-		} else {
-			_, verb, _ := strings.CutLast(op.a.ID, ".")
-			err := s.Docker.Change(ctx, t, verb)
-			if err == nil {
-				rec.Status = "running"
-				if s.runs.Save(rec) != nil {
-					internal(w)
-					return
-				}
-			}
-			res = s.verify(ctx, t, verb, before[t], err)
-		}
-		rec.Results = append(rec.Results, res)
-		rec.Status = "running"
-		if len(rec.Results) == len(op.targets) {
-			rec.Status = runs.Final(rec.Results)
-		}
-		if s.runs.Save(rec) != nil {
-			internal(w)
-			return
-		}
-	}
-	actionReply(w, op.a, rec)
 }
 
 // Two processes can overlap during a restart or handover. A preflight must
@@ -170,19 +141,19 @@ func (s *Server) recheckMutation(w http.ResponseWriter, r *http.Request, op oper
 	if !ok {
 		return nil, false
 	}
-	sub := auth.From(fresh.Context())
-	if sub.ID != op.sub.ID || !permitted(sub, op.a, op.targets) || !permittedShareQueueOperation(sub, op.a, op.input) {
-		denied(w)
-		return nil, false
-	}
-	if len(op.argv) != 0 && !(policy.Policy{State: sub.State}).Command(op.a.ID, op.targets[0], op.argv) {
+	if !permittedMutation(auth.From(fresh.Context()), op) {
 		denied(w)
 		return nil, false
 	}
 	return fresh, true
 }
 
-func (s *Server) checkPlan(w http.ResponseWriter, ctx context.Context, id string, op operation, before map[string]adapters.Container) bool {
+func permittedMutation(sub auth.Subject, op operation) bool {
+	return sub.ID == op.sub.ID && permitted(sub, op.a, op.targets) && permittedShareQueueOperation(sub, op.a, op.input) &&
+		(len(op.argv) == 0 || (policy.Policy{State: sub.State}).Command(op.a.ID, op.targets[0], op.argv))
+}
+
+func (s *Server) checkPlan(w http.ResponseWriter, ctx context.Context, id string, op *operation) bool {
 	if id == "" {
 		fail(w, 409, "plan_required", "valid plan required")
 		return false
@@ -200,7 +171,7 @@ func (s *Server) checkPlan(w http.ResponseWriter, ctx context.Context, id string
 		fail(w, 410, "expired", "plan expired")
 		return false
 	}
-	if p.Action != op.a.ID || p.InputHash != op.hash || !slices.Equal(p.Targets, op.targets) || p.PolicyVersion != op.sub.State.PolicyVersion || p.PolicyHash != op.sub.State.Fingerprint() {
+	if p.Action != op.a.ID || p.InputHash != op.hash || !slices.Equal(p.Targets, op.targets) || p.PolicyVersion != op.sub.State.PolicyVersion || p.PolicyHash != op.policyHash {
 		fail(w, 409, "stale", "plan binding changed")
 		return false
 	}
@@ -213,17 +184,14 @@ func (s *Server) checkPlan(w http.ResponseWriter, ctx context.Context, id string
 		return false
 	}
 	for _, t := range op.targets {
-		v, e := s.version(ctx, op, t, before)
+		v, e := s.version(ctx, *op, t, &op.containers)
 		if e != nil || v == "" || v != p.Versions[t] {
 			fail(w, 409, "stale", "target changed or unavailable")
 			return false
 		}
 		op.versions[t] = v
 	}
-	if !s.Now().Before(p.Expires) {
-		fail(w, 410, "expired", "plan expired")
-		return false
-	}
+	op.expires = p.Expires
 	return true
 }
 

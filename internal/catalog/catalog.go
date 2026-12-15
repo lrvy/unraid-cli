@@ -161,8 +161,12 @@ var Actions = definitions()
 
 // Mutating actions return a run; the native evidence type varies by action.
 func runSchema(evidence Schema) Schema {
-	row := Object(map[string]Schema{"target": Str, "status": Str, "evidence": evidence}, "target", "status")
-	return Object(map[string]Schema{"id": Str, "request_id": Str, "owner": Str, "action": Str, "input_hash": Str, "targets": array(Str, 64), "status": Str, "created": Str, "results": {Type: "array", Items: &row}}, "id", "request_id", "owner", "action", "input_hash", "targets", "status", "created", "results")
+	row := Object(map[string]Schema{"target": Str, "status": Str, "evidence": evidence, "not_started": Bool}, "target", "status")
+	return Object(map[string]Schema{
+		"id": Str, "request_id": Str, "owner": Str, "action": Str, "input_hash": Str,
+		"targets": array(Str, 64), "members": {Type: "array", Items: &Str}, "dispatching": Str,
+		"policy_version": Number, "status": Str, "created": Str, "results": {Type: "array", Items: &row},
+	}, "id", "request_id", "owner", "action", "input_hash", "targets", "status", "created", "results")
 }
 
 func definitions() []Action {

@@ -111,21 +111,43 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*http.Req
 		internal(w)
 		return nil, false
 	}
+	current, failure := s.authenticateState(r, state)
+	if failure != nil {
+		failure.reply(w)
+		return nil, false
+	}
+	return current, true
+}
+
+// Keep response I/O outside the administrative lock, including on denial.
+type requestFailure struct {
+	status        int
+	code, message string
+}
+
+func (f *requestFailure) Error() string { return f.message }
+
+func (f *requestFailure) reply(w http.ResponseWriter) {
+	if f.status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+	fail(w, f.status, f.code, f.message)
+}
+
+func (s *Server) authenticateState(r *http.Request, state config.State) (*http.Request, *requestFailure) {
 	ctx, ok := auth.Authenticate(r, state)
 	if !ok {
 		if r.URL.Path == "/mcp" && r.Header.Get(mcpSessionHeader) != "" {
 			s.mcpSessions.invalidate(r.Header.Get(mcpSessionHeader), state)
 		}
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		fail(w, 401, "unauthorized", "valid bearer token required")
-		return nil, false
+		return nil, &requestFailure{401, "unauthorized", "valid bearer token required"}
 	}
 	r = r.WithContext(ctx)
 	if r.URL.Path == "/mcp" {
 		// Repeat the session binding on the workflow's in-lock rechecks too.
-		return s.bindMCPSession(w, r)
+		return s.bindMCPSession(r)
 	}
-	return r, true
+	return r, nil
 }
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

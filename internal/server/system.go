@@ -108,27 +108,3 @@ func (s *Server) reconcileTask(ctx context.Context, r runs.Run) (runs.Run, error
 	}
 	return r, nil
 }
-
-func (s *Server) clearSystemTasks(w http.ResponseWriter, ctx context.Context, op operation, rec runs.Run) {
-	for _, id := range op.targets {
-		ref, e := s.System.Manage(adapters.WithGrant(ctx, op.a.ID, []string{id}), op.a.ID, id, nil)
-		row := runs.Result{Target: id, Status: "unknown"}
-		switch {
-		case e == nil && ref.Ref != "":
-			row.Status = "succeeded"
-			row.Evidence = ref
-		case errors.Is(e, adapters.ErrNotApplied):
-			row.Status = "failed"
-		}
-		rec.Results = append(rec.Results, row)
-		rec.Status = "running"
-		if len(rec.Results) == len(op.targets) {
-			rec.Status = runs.Final(rec.Results)
-		}
-		if e := s.runs.Save(rec); e != nil {
-			internal(w)
-			return
-		}
-	}
-	actionReply(w, op.a, rec)
-}

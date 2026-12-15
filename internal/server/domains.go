@@ -15,7 +15,7 @@ import (
 	"github.com/lrvy/unraid-cli/internal/runs"
 )
 
-func (s *Server) version(ctx context.Context, op operation, key string, before map[string]adapters.Container) (string, error) {
+func (s *Server) version(ctx context.Context, op operation, key string, before *[]adapters.Container) (string, error) {
 	if catalog.StorageTopologyAction(op.a.ID) {
 		version, e := s.Storage.TopologyVersion(ctx, op.a.ID, op.input)
 		if e != nil || version == "" {
@@ -68,7 +68,7 @@ func (s *Server) version(ctx context.Context, op operation, key string, before m
 			}
 		}
 		if before != nil {
-			before[key] = c
+			*before = append(*before, c)
 		}
 		return c.Version, nil
 	case "storage":
@@ -763,10 +763,6 @@ func (s *Server) executeDomain(w http.ResponseWriter, ctx context.Context, op op
 		s.executeSystemPower(w, ctx, op, rec)
 		return
 	}
-	if op.a.ID == "system.tasks.clear" {
-		s.clearSystemTasks(w, ctx, op, rec)
-		return
-	}
 	if catalog.StoragePoolAction(op.a.ID) {
 		s.executePool(w, ctx, op, rec)
 		return
@@ -785,10 +781,6 @@ func (s *Server) executeDomain(w http.ResponseWriter, ctx context.Context, op op
 	}
 	if op.a.ID == "software.os_update.apply" || op.a.ID == "software.os_rollback" {
 		s.executeOS(w, ctx, op, rec)
-		return
-	}
-	if op.a.ID == "software.plugins.update_all" || op.a.ID == "software.plugins.remove_selected" {
-		s.changeSelectedPlugins(w, ctx, op, rec)
 		return
 	}
 	ctx = adapters.WithGrant(ctx, op.a.ID, op.targets)

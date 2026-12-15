@@ -12,19 +12,34 @@ type Result struct {
 	Target   string `json:"target"`
 	Status   string `json:"status"`
 	Evidence any    `json:"evidence,omitempty"`
+	// Unknown with NotStarted distinguishes a refused member from a lost reply.
+	NotStarted bool `json:"not_started,omitzero"`
 }
 type Run struct {
-	ID               string    `json:"id"`
-	RequestID        string    `json:"request_id"`
-	Owner            string    `json:"owner"`
-	Action           string    `json:"action"`
-	InputHash        string    `json:"input_hash"`
-	Targets          []string  `json:"targets"`
+	ID            string   `json:"id"`
+	RequestID     string   `json:"request_id"`
+	Owner         string   `json:"owner"`
+	Action        string   `json:"action"`
+	InputHash     string   `json:"input_hash"`
+	Targets       []string `json:"targets"`
+	PolicyVersion uint64   `json:"policy_version,omitzero"`
+	// Members expands a selector in dispatch order. An empty expansion is
+	// distinct from a legacy receipt with no recorded expansion.
+	Members          []string  `json:"members,omitzero"`
+	Dispatching      string    `json:"dispatching,omitempty"`
 	NetworkProviders []string  `json:"network_providers,omitempty"`
 	Status           string    `json:"status"`
 	Created          time.Time `json:"created"`
 	Results          []Result  `json:"results"`
 }
+
+func (r Run) DispatchTargets() []string {
+	if r.Members != nil {
+		return r.Members
+	}
+	return r.Targets
+}
+
 type Store struct{ Dir string }
 
 func ID(subject, key string) string {
