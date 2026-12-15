@@ -472,6 +472,11 @@ func (a Action) ValidScope(key string) bool {
 				return validImageNetwork(name)
 			}
 		}
+		// Tokens may grant a container as "container:<id>" or, for existing
+		// integrations, as the bare 64-hex id. Both name the same resource.
+		if id, ok := strings.CutPrefix(key, "container:"); ok {
+			key = id
+		}
 		return pattern(`^[0-9a-f]{64}$`).Valid(key)
 	}
 	if a.Target == "host" {

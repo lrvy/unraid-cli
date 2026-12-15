@@ -67,6 +67,11 @@ func editTokenWithPublisher(dir string, state config.State, args []string, out i
 		}
 		if *targets != "" {
 			t.Targets = strings.Split(*targets, ",")
+			for _, target := range t.Targets {
+				if !catalog.ValidTokenTarget(t.Actions, target) {
+					return errors.New("invalid target for selected actions: " + target)
+				}
+			}
 		}
 		state.Tokens = append(state.Tokens, t)
 		return publish(dir, *file, state, len(state.Tokens)-1, out)

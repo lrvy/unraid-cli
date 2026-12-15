@@ -157,14 +157,7 @@ func editUIToken(dir string, q uiRequest, out io.Writer) error {
 			return errors.New("invalid token label or grants")
 		}
 		for _, target := range q.Targets {
-			valid := false
-			for _, a := range catalog.Actions {
-				if (slices.Contains(q.Actions, a.ID) && a.ValidScope(target)) || (a.ID == "identity.share_access.update" && slices.Contains(q.Actions, a.ID) && (catalog.Action{Target: "share"}).ValidScope(target)) {
-					valid = true
-					break
-				}
-			}
-			if !valid {
+			if !catalog.ValidTokenTarget(q.Actions, target) {
 				return errors.New("invalid target for selected actions")
 			}
 		}

@@ -1,0 +1,74 @@
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/lrvy/unraid-cli/internal/adapters"
+	"github.com/lrvy/unraid-cli/internal/config"
+	"github.com/lrvy/unraid-cli/internal/disk"
+	"github.com/lrvy/unraid-cli/internal/sim"
+)
+
+// A container grant may use the bare full ID or the "container:<id>" form.
+// Both must expose the container actions in discovery and authorize dispatch.
+func TestContainerPrefixedGrantDiscoveryAndDispatch(t *testing.T) {
+	for i, grant := range []string{first, "container:" + first} {
+		f := setup(t)
+		tok := "tok-" + disk.ID()
+		f.state.Tokens = append(f.state.Tokens, config.Token{
+			ID: "scoped-" + disk.ID(), Hash: disk.Hash([]byte(tok)), Created: time.Now(),
+			Actions: []string{"docker.lifecycle.stop", "docker.container.remove", "docker.container.inspect"},
+			Targets: []string{grant},
+		})
+		f.save()
+		doc := check(t, f.req("GET", "/openapi.json", tok, "", nil), 200)
+		paths := doc["paths"].(M)
+		for _, p := range []string{
+			"/workflows/docker.lifecycle/actions/stop",
+			"/workflows/docker.container/actions/remove",
+			"/workflows/docker.container/actions/inspect",
+		} {
+			if paths[p] == nil {
+				t.Errorf("grant=%q missing %s in discovery (%d paths)", grant, p, len(paths))
+			}
+		}
+		input := M{"target": first}
+		plan := check(t, f.req("POST", life+"plans", tok, "", M{"action": "stop", "input": input}), 200)
+		receipt := check(t, f.req("POST", life+"actions/stop", tok, "key-"+disk.ID(), M{
+			"plan": plan["id"], "input": input,
+		}), 200)
+		if receipt["status"] != "succeeded" {
+			t.Errorf("case %d grant=%q stop receipt %v", i, grant, receipt)
+		}
+		check(t, f.req("POST", life+"plans", tok, "", M{"action": "stop", "input": M{"target": second}}), 403)
+	}
+}
+
+// A container grant must not widen the token to other actions or containers.
+func TestContainerPrefixedGrantScope(t *testing.T) {
+	f := setup(t)
+	eng := sim.StartEngine(t)
+	eng.Seed(first, "running")
+	eng.Seed(second, "exited")
+	f.s.Docker = adapters.NewDocker(eng.SocketPath())
+	tok := "tok-" + disk.ID()
+	f.state.Tokens = append(f.state.Tokens, config.Token{
+		ID: "scoped-" + disk.ID(), Hash: disk.Hash([]byte(tok)), Created: time.Now(),
+		Actions: []string{"docker.container.inspect", "docker.lifecycle.stop"}, Targets: []string{"container:" + first},
+	})
+	f.save()
+	doc := check(t, f.req("GET", "/openapi.json", tok, "", nil), 200)
+	paths := doc["paths"].(M)
+	if paths["/workflows/docker.container/actions/inspect"] == nil || paths["/workflows/docker.lifecycle/actions/stop"] == nil {
+		t.Fatal("granted actions missing from discovery")
+	}
+	for _, p := range []string{"/workflows/docker.container/actions/remove", "/workflows/docker.container/actions/list"} {
+		if paths[p] != nil {
+			t.Fatalf("ungranted action exposed: %s", p)
+		}
+	}
+	check(t, f.req("POST", "/workflows/docker.container/actions/inspect", tok, "", M{"input": M{"target": first}}), 200)
+	check(t, f.req("POST", "/workflows/docker.container/actions/inspect", tok, "", M{"input": M{"target": second}}), 403)
+	check(t, f.req("POST", life+"plans", tok, "", M{"action": "stop", "input": M{"target": second}}), 403)
+}

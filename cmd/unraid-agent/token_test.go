@@ -97,3 +97,20 @@ func TestRotateAndConcurrentIssue(t *testing.T) {
 		t.Fatal("concurrent update was lost")
 	}
 }
+
+func TestIssueValidatesTargets(t *testing.T) {
+	dir := t.TempDir()
+	id := strings.Repeat("a", 64)
+	for _, target := range []string{id, "container:" + id} {
+		out := filepath.Join(dir, "c-"+strings.ReplaceAll(target, ":", "-")+".token")
+		if e := tokenCommand(dir, []string{"issue", "--actions", "docker.lifecycle.stop,docker.container.inspect", "--targets", target, "--out", out}, &bytes.Buffer{}); e != nil {
+			t.Fatalf("rejected valid target %q: %v", target, e)
+		}
+	}
+	out := filepath.Join(dir, "bad.token")
+	for _, target := range []string{"container:", "container:hindsight-eval", "hindsight-eval", id + "x", "container:" + strings.Repeat("A", 64)} {
+		if e := tokenCommand(dir, []string{"issue", "--actions", "docker.lifecycle.stop", "--targets", target, "--out", out}, &bytes.Buffer{}); e == nil {
+			t.Errorf("accepted invalid target %q", target)
+		}
+	}
+}

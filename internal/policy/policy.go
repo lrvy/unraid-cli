@@ -15,7 +15,15 @@ func (p Policy) Allowed(t config.Token, a catalog.Action, target string) bool {
 	if target == "*" && t.Targets != nil {
 		return false
 	}
-	return p.Visible(t, a) && (t.Targets == nil || slices.Contains(t.Targets, target))
+	if !p.Visible(t, a) {
+		return false
+	}
+	if t.Targets == nil || slices.Contains(t.Targets, target) {
+		return true
+	}
+	// Container actions name targets by bare full ID. A token may spell the
+	// same grant as "container:<id>"; both forms authorize that container.
+	return a.Target == "container" && slices.Contains(t.Targets, "container:"+target)
 }
 func (p Policy) Command(action, target string, argv []string) bool {
 	var rules [][]string
