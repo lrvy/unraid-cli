@@ -141,7 +141,7 @@ func (a adminRuntime) webui(in io.Reader, out io.Writer) error {
 				return errors.New("missing policy version")
 			}
 			return policyAtVersion(c.StateDir, args, out, q.PolicyVersion)
-		case "issue", "rotate", "revoke":
+		case "issue", "update", "rotate", "revoke":
 			return editUIToken(c.StateDir, q, out)
 		default:
 			return errors.New("unknown settings operation")
@@ -162,6 +162,8 @@ func editUIToken(dir string, q uiRequest, out io.Writer) error {
 			}
 		}
 		args = []string{"issue", "--label", q.Label, "--actions", strings.Join(q.Actions, ","), "--targets", strings.Join(q.Targets, ","), "--out", "response"}
+	case "update":
+		return updateUITokenGrants(dir, q, out)
 	case "rotate":
 		args = []string{"rotate", q.ID, "--out", "response"}
 	case "revoke":
@@ -183,5 +185,37 @@ func editUIToken(dir string, q uiRequest, out io.Writer) error {
 			return json.NewEncoder(out).Encode(map[string]bool{"revoked": true})
 		}
 		return nil
+	})
+}
+
+func updateUITokenGrants(dir string, q uiRequest, out io.Writer) error {
+	// An empty target list would grant access to all targets.
+	if len(q.Actions) == 0 || len(q.Targets) == 0 {
+		return errors.New("update requires actions and targets")
+	}
+	for _, id := range q.Actions {
+		if !slices.ContainsFunc(catalog.Actions, func(a catalog.Action) bool { return a.ID == id }) {
+			return errors.New("unknown action in token grant")
+		}
+	}
+	for _, target := range q.Targets {
+		if !catalog.ValidTokenTarget(q.Actions, target) {
+			return errors.New("invalid target for selected actions")
+		}
+	}
+	return config.WithLockedState(dir, func(s config.State) error {
+		i := slices.IndexFunc(s.Tokens, func(t config.Token) bool { return t.ID == q.ID })
+		if i < 0 || s.Tokens[i].Revoked != nil {
+			return errors.New("unknown or revoked token")
+		}
+		t := &s.Tokens[i]
+		if !slices.Equal(t.Actions, q.Actions) || !slices.Equal(t.Targets, q.Targets) {
+			t.Actions, t.Targets = q.Actions, q.Targets
+			s.PolicyVersion++
+			if e := config.Save(dir, s); e != nil {
+				return e
+			}
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"updated": true, "id": t.ID, "actions": t.Actions, "targets": t.Targets})
 	})
 }

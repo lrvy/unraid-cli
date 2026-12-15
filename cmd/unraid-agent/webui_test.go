@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -159,5 +160,100 @@ func TestUIGrantsAndSecretDelivery(t *testing.T) {
 	var out bytes.Buffer
 	if e = tokenCommand(c.StateDir, []string{"list"}, &out); e != nil || strings.Contains(out.String(), "sha256") || !strings.Contains(out.String(), id) {
 		t.Fatal("token list metadata")
+	}
+}
+
+func TestUIUpdateTokenGrants(t *testing.T) {
+	actions := []any{"system.info.get", "docker.inspect.get"}
+	targets := []any{"host", "container:" + strings.Repeat("a", 64)}
+	for _, tc := range []struct {
+		name                   string
+		oldActions, oldTargets []any
+		actions, targets       []any
+		versionBump            uint64
+	}{
+		{"narrow", actions, targets, actions[:1], targets[:1], 1},
+		{"widen actions", actions[:1], targets[:1], actions, targets[:1], 1},
+		{"widen targets", actions, targets[:1], actions, targets, 1},
+		{"no-op", actions, targets, actions, targets, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, c := testUIRuntime(t)
+			issued, e := callUI(t, a, map[string]any{"op": "issue", "actions": tc.oldActions, "targets": tc.oldTargets})
+			if e != nil {
+				t.Fatal(e)
+			}
+			id := issued["id"]
+			initial, e := config.Load(c.StateDir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			got, e := callUI(t, a, map[string]any{"op": "update", "id": id, "actions": tc.actions, "targets": tc.targets})
+			if e != nil {
+				t.Fatal(e)
+			}
+			want := map[string]any{"updated": true, "id": id, "actions": tc.actions, "targets": tc.targets}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatal("expected only the update status, token ID and new grants")
+			}
+			view, e := callUI(t, a, map[string]any{"op": "state"})
+			if e != nil {
+				t.Fatal(e)
+			}
+			token := view["tokens"].([]any)[0].(map[string]any)
+			if token["id"] != id || !reflect.DeepEqual(token["actions"], tc.actions) || !reflect.DeepEqual(token["targets"], tc.targets) {
+				t.Fatal("state did not reflect updated grants")
+			}
+			if version := initial.PolicyVersion + tc.versionBump; view["policy_version"] != float64(version) {
+				t.Fatalf("policy version = %v, want %d", view["policy_version"], version)
+			}
+			final, e := config.Load(c.StateDir)
+			if e != nil || final.Tokens[0].Hash != initial.Tokens[0].Hash {
+				t.Fatal("update changed the credential", e)
+			}
+		})
+	}
+}
+
+func TestUIUpdateTokenGrantsRejected(t *testing.T) {
+	a, _, c := testUIRuntime(t)
+	actions := []string{"system.info.get"}
+	targets := []string{"host"}
+	issue := map[string]any{"op": "issue", "actions": actions, "targets": targets}
+	active, e := callUI(t, a, issue)
+	if e != nil {
+		t.Fatal(e)
+	}
+	revoked, e := callUI(t, a, issue)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = callUI(t, a, map[string]any{"op": "revoke", "id": revoked["id"]}); e != nil {
+		t.Fatal(e)
+	}
+	before, e := config.Load(c.StateDir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := active["id"]
+	for name, q := range map[string]map[string]any{
+		"empty actions":   {"id": id, "actions": []string{}, "targets": targets},
+		"invalid action":  {"id": id, "actions": []string{"system.info.get", "unknown"}, "targets": targets},
+		"missing targets": {"id": id, "actions": actions},
+		"empty targets":   {"id": id, "actions": actions, "targets": []string{}},
+		"invalid target":  {"id": id, "actions": actions, "targets": []string{"host", "../invalid"}},
+		"unknown id":      {"id": "unknown", "actions": actions, "targets": targets},
+		"revoked id":      {"id": revoked["id"], "actions": actions, "targets": targets},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q["op"] = "update"
+			if _, e := callUI(t, a, q); e == nil {
+				t.Fatal("accepted invalid grant update")
+			}
+		})
+	}
+	after, e := config.Load(c.StateDir)
+	if e != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("rejected update changed state", e)
 	}
 }
