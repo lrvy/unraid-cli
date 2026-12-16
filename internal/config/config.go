@@ -116,7 +116,7 @@ func (t *Token) SetGrants(grants []Grant) error {
 		}
 		actions = append(actions, g.Action)
 		for _, target := range g.Targets {
-			if !g.AllTargets() && !catalog.ValidTokenTarget([]string{g.Action}, target) {
+			if !g.AllTargets() && !catalog.ValidTokenGrant(g.Action, target) {
 				return fmt.Errorf("invalid target for %s", g.Action)
 			}
 			if !seen[target] {

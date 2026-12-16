@@ -208,7 +208,7 @@ func (p tokenPermissions) assign(t *config.Token) error {
 	}
 	for _, id := range actions {
 		for _, target := range targets {
-			if !catalog.ValidTokenTarget([]string{id}, target) {
+			if !catalog.ValidTokenGrant(id, target) {
 				return nil
 			}
 		}

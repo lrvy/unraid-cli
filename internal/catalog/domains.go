@@ -329,7 +329,7 @@ func domainActions() []Action {
 	write("identity.apikeys.delete", "apikey", props{"confirm": Bool}, []string{"confirm"}, "Official key ID confirmed absent")
 	write("identity.onboarding.complete", "host", nil, nil, "Onboarding state and current OS version verified against persistent tracker")
 	read("identity.ssh_keys.get", "user", items(Str), "Fingerprints in the root account's persisted authorized_keys")
-	write("identity.ssh_keys.update", "user", props{"sha256": pattern(`^[0-9a-f]{64}$`), "credential_ref": uuid, "clear": Bool}, []string{"sha256", "credential_ref", "clear"}, "Persisted root public key file digest after replacement")
+	write("identity.ssh_keys.update", "user", props{"sha256": grantDigest, "credential_ref": uuid, "clear": Bool}, []string{"sha256", "credential_ref", "clear"}, "Persisted root public key file digest after replacement")
 	read("identity.account.status", "host", Object(props{"credential_configured": Bool, "observed_at": Str, "last_connection_status": pattern(`^(PRE_INIT|CONNECTING|CONNECTED|PING_FAILURE|ERROR_RETRYING)$`)}, "credential_configured"), "Configured Connect credential presence and last timestamped transport event")
 	read("identity.users.get", "user", names, "Local accounts in the native WebUI user registry")
 	description := pattern(`^[^&:"\p{Cc}]{0,64}$`)
@@ -537,13 +537,12 @@ func (a Action) domainTargets(m M) ([]string, error) {
 		return a.poolTargets(m)
 	}
 	if SSOProviderWrite(a.ID) {
-		return ssoProviderTargets(a, m)
+		if err := validateSSOProviderInput(a.ID, m); err != nil {
+			return nil, err
+		}
 	}
-	if isSSOSubjectAction(a.ID) {
-		return ssoSubjectTargets(a, m)
-	}
-	if a.ID == "identity.apikeys.create" || a.ID == "identity.apikeys.update" {
-		return apiKeyTargets(a, m)
+	if rules := a.grantRules(); len(rules) > 0 {
+		return a.compoundTargets(m, rules)
 	}
 	if a.ID == "identity.apikeys.delete" && m["confirm"] != true {
 		return nil, errors.New("confirmation required")
@@ -610,13 +609,6 @@ func (a Action) domainTargets(m M) ([]string, error) {
 		reset, hasReset := m["reset_avatar"].(bool)
 		if !(desc || avatar || reset) || hasReset && (!reset || avatar) {
 			return nil, bad
-		}
-	case "identity.ssh_keys.get", "identity.ssh_keys.update":
-		if m["target"] != "root" {
-			return nil, bad
-		}
-		if a.ID == "identity.ssh_keys.update" {
-			return []string{"user:root", "ssh_keyset:" + m["sha256"].(string)}, nil
 		}
 	case "identity.users.delete":
 		if m["target"] == "root" || m["confirm"] != true {
@@ -763,15 +755,6 @@ func (a Action) domainTargets(m M) ([]string, error) {
 	if a.ID == "vm.cdrom.change" {
 		if iso, ok := m["iso"].(string); ok {
 			keys = append(keys, "vm-media:"+iso)
-		}
-	}
-	if a.ID == "identity.share_access.update" {
-		for _, v := range m["shares"].([]any) {
-			key := "share:" + v.(string)
-			if slices.Contains(keys, key) {
-				return nil, bad
-			}
-			keys = append(keys, key)
 		}
 	}
 	return keys, nil

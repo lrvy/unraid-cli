@@ -25,62 +25,53 @@ func SSOProviderScope(key string) bool {
 }
 
 func SSOProviderDiscovery(a Action, grants []string) bool {
-	if !slices.Contains(grants, "oidc_config:all") || !slices.ContainsFunc(grants, SSOProviderScope) {
-		return false
-	}
-	return a.ID != SSOProviderAdd || slices.ContainsFunc(grants, func(s string) bool {
-		return pattern(`^oidc_issuer:[0-9a-f]{64}$`).Valid(s)
-	})
+	return HasIdentityGrantTargets(a, grants)
 }
 
-func ssoProviderTargets(a Action, input M) ([]string, error) {
-	id, _ := input["target"].(string)
-	keys := []string{"oidc:" + id, "oidc_config:all"}
-	if !SSOProviderScope(keys[0]) {
-		return nil, errors.New("expected a custom OIDC provider")
-	}
+var ssoConfigGrant = fixedGrant("oidc_config:all")
+
+func (a Action) ssoProviderGrants() []grantRule {
+	rules := []grantRule{ssoConfigGrant}
 	if a.ID == SSOProviderAdd {
-		raw, _ := input["issuer"].(string)
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(raw, "#%\\") || strings.Contains(u.Path, "/.well-known") || strings.HasSuffix(raw, "/") || strings.Contains(u.Path, "//") {
-			return nil, errors.New("expected an HTTPS OIDC issuer")
-		}
-		for _, segment := range strings.Split(u.Path, "/") {
-			if segment == "." || segment == ".." {
-				return nil, errors.New("unexpected path segment in OIDC issuer")
-			}
-		}
-		keys = append(keys, fmt.Sprintf("oidc_issuer:%x", sha256.Sum256([]byte(raw))))
+		rules = append(rules, qualifiedGrant("oidc_issuer", grantDigest, ssoIssuerDigest))
 	}
-	if scopes, ok := input["scopes"].([]any); ok {
-		var selected []string
-		for _, v := range scopes {
-			scope := v.(string)
-			if slices.Contains(selected, scope) {
-				return nil, errors.New("duplicate identity scope")
-			}
-			selected = append(selected, scope)
-			keys = append(keys, "oidc_scope:"+scope)
-		}
-		if !slices.Contains(selected, "openid") {
-			return nil, errors.New("OIDC requires the openid scope")
+	if a.ID != SSOProviderRemove {
+		rules = append(rules, a.fieldGrant("oidc_scope", "scopes"), a.fieldGrant("oidc_subject", "allow_subject"))
+	}
+	if a.ID == SSOProviderUpdate {
+		rules = append(rules, a.fieldGrant("oidc_subject", "revoke_subject"))
+	}
+	return rules
+}
+
+func ssoIssuerDigest(input M) ([]string, error) {
+	raw, _ := input["issuer"].(string)
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(raw, "#%\\") || strings.Contains(u.Path, "/.well-known") || strings.HasSuffix(raw, "/") || strings.Contains(u.Path, "//") {
+		return nil, errors.New("expected an HTTPS OIDC issuer")
+	}
+	for _, segment := range strings.Split(u.Path, "/") {
+		if segment == "." || segment == ".." {
+			return nil, errors.New("unexpected path segment in OIDC issuer")
 		}
 	}
-	if a.ID == SSOProviderRemove && input["confirm"] != true {
-		return nil, errors.New("confirmation required")
+	return []string{fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))}, nil
+}
+
+func validateSSOProviderInput(action string, input M) error {
+	if scopes, ok := input["scopes"].([]any); ok && !slices.Contains(scopes, any("openid")) {
+		return errors.New("OIDC requires the openid scope")
+	}
+	if action == SSOProviderRemove && input["confirm"] != true {
+		return errors.New("confirmation required")
 	}
 	if _, allow := input["allow_subject"]; allow && input["revoke_subject"] != nil {
-		return nil, errors.New("choose a single subject operation")
+		return errors.New("choose a single subject operation")
 	}
-	for _, field := range []string{"allow_subject", "revoke_subject"} {
-		if sub, ok := input[field].(string); ok {
-			keys = append(keys, "oidc_subject:"+sub)
-		}
+	if action == SSOProviderUpdate && len(input) == 1 {
+		return errors.New("expected a provider change")
 	}
-	if a.ID == SSOProviderUpdate && len(input) == 1 {
-		return nil, errors.New("expected a provider change")
-	}
-	return keys, nil
+	return nil
 }
 
 func ssoProviderActions() []Action {
