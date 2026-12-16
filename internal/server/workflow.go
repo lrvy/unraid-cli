@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"time"
@@ -30,21 +31,24 @@ func (s *Server) workflow(w http.ResponseWriter, r *http.Request) {
 	s.runWorkflow(w, r, r.PathValue("wf"), r.PathValue("action"), body)
 }
 
-// dispatch serializes preflight and dispatch across the single local agent.
-// Parse outside the lock; reload authorization inside it in case a token or
-// policy changed while the caller was waiting for an earlier write to finish.
+const admissionTimeout = 30 * time.Second
+
+func (s *Server) admit(ctx context.Context) (release func(), err error) {
+	ctx, cancel := context.WithTimeout(ctx, admissionTimeout)
+	defer cancel()
+	select {
+	case s.dispatch <- struct{}{}:
+		if ctx.Err() == nil {
+			return func() { <-s.dispatch }, nil
+		}
+		// Both cases were ready. Don't admit an already canceled waiter.
+		<-s.dispatch
+	case <-ctx.Done():
+	}
+	return nil, fmt.Errorf("workflow admission: %w", ctx.Err())
+}
+
 func (s *Server) runWorkflow(w http.ResponseWriter, r *http.Request, workflow, name string, body envelope) {
-	// The run lease serializes retries, and VirtIO also holds a per-image
-	// lease. Keep the gateway available for transfer status and cancellation.
-	concurrentDownload := name == "download" && (workflow == "storage.flash.backup" || workflow == "vm.virtio")
-	if !concurrentDownload {
-		s.dispatch.Lock()
-		defer s.dispatch.Unlock()
-	}
-	r, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
 	planning := name == ""
 	if planning {
 		name = body.Action
@@ -55,6 +59,21 @@ func (s *Server) runWorkflow(w http.ResponseWriter, r *http.Request, workflow, n
 	a, ok := catalog.Find(workflow, name)
 	if !ok {
 		fail(w, 404, "not_found", "unknown action")
+		return
+	}
+	// Reads need no dispatch slot. VirtIO downloads already hold a per-image
+	// lease and must not block transfer status or cancellation.
+	if planning || (a.Effect != "read" && a.ID != "vm.virtio.download") {
+		release, err := s.admit(r.Context())
+		if err != nil {
+			fail(w, http.StatusRequestTimeout, "canceled", err.Error())
+			return
+		}
+		defer release()
+	}
+	// A token or policy may have changed while waiting for admission.
+	r, ok = s.authenticate(w, r)
+	if !ok {
 		return
 	}
 	sub := auth.From(r.Context())

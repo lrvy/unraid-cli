@@ -89,6 +89,11 @@ func (s *Server) admitMutation(r *http.Request, op operation, rec *runs.Run, gra
 			rec.Created = now
 			rec.PolicyVersion = state.PolicyVersion
 		}
+		// Waiting for state.lock can outlive the request. Check at the save,
+		// not just before taking the lock. Later handoffs use the job context.
+		if err := r.Context().Err(); err != nil {
+			return &requestFailure{http.StatusRequestTimeout, "canceled", err.Error()}
+		}
 		return s.runs.Save(*rec)
 	})
 	if err == nil {
@@ -113,7 +118,7 @@ func independentMembers(action string) bool {
 }
 
 func (s *Server) executeMembers(w http.ResponseWriter, r *http.Request, op operation, rec runs.Run) {
-	ctx := context.WithoutCancel(r.Context())
+	ctx := r.Context()
 	targets := rec.DispatchTargets()
 	if op.a.Workflow() == "docker.containers" {
 		rows, err := s.dockerCollectionRows(ctx, op, op.targets)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/lrvy/unraid-cli/internal/adapters"
 	"github.com/lrvy/unraid-cli/internal/artifacts"
@@ -55,10 +56,14 @@ func (s *Server) launchFlash(w http.ResponseWriter, ctx context.Context, op oper
 	m.RunID = rec.ID
 	version := strings.TrimPrefix(op.versions["host"], s.Backend+":")
 	initial := make(chan runs.Run, 1)
-	go func() {
+	// Once the first receipt is handed off, the producer owns the job timer.
+	jobCtx, cancel := jobContext(ctx)
+	var producer sync.WaitGroup
+	producer.Go(func() {
+		defer cancel()
 		defer lease.Close()
 		started := false
-		finished, err := s.artifacts.PublishFlash(ctx, m, s.Now, s.TTL, func(job context.Context, dst io.Writer) error {
+		finished, err := s.artifacts.PublishFlash(jobCtx, m, s.Now, s.TTL, func(job context.Context, dst io.Writer) error {
 			return s.Storage.FlashBackup(job, version, level, dst, func() error {
 				active := flashResult(rec, "running", M{"ref": m.ID})
 				if err := s.runs.Save(active); err != nil {
@@ -79,8 +84,18 @@ func (s *Server) launchFlash(w http.ResponseWriter, ctx context.Context, op oper
 		if !started {
 			initial <- end
 		}
-	}()
-	r := <-initial
+	})
+	var r runs.Run
+	select {
+	case r = <-initial:
+	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		cancel()
+		producer.Wait()
+		fail(w, http.StatusRequestTimeout, "canceled", err.Error())
+		return
+	}
 	if r.ID == "" {
 		internal(w)
 		return

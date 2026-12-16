@@ -19,7 +19,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -37,7 +36,7 @@ type Server struct {
 	runs        runs.Store
 	artifacts   artifacts.Store
 	mux         *http.ServeMux
-	dispatch    sync.Mutex
+	dispatch    chan struct{}
 	issued      issuedKeyStore
 	vault       vault
 	mcpSessions mcpSessions
@@ -60,6 +59,7 @@ func NewWithBackends(dir, version string, a adapters.Adapters, registry *capabil
 	}
 	registry.Snapshot(context.Background())
 	s := &Server{registry: registry, resolver: resolver, Dir: dir, Version: version, Adapters: a, Now: time.Now, TTL: 300 * time.Second, plans: plans.Store{Dir: dir}, runs: runs.Store{Dir: dir}, artifacts: artifacts.Store{Dir: dir}, mux: http.NewServeMux()}
+	s.dispatch = make(chan struct{}, 1)
 	s.mcpTools = tools
 	s.artifacts.RestoreFlash(s.Now)
 	if err := s.recoverOSCancellations(context.Background()); err != nil {
@@ -315,7 +315,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A caller that lost its dispatch connection can inspect the current
-	// receipt while the native write still holds the gateway mutex.
+	// receipt while the native write still holds the request lease.
 	lease, err := s.runs.TryLease(rec.ID)
 	if err != nil {
 		internal(w)
@@ -326,9 +326,13 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lease.Close()
-	// Refresh and persist under the same lock used for an idempotent replay.
-	s.dispatch.Lock()
-	defer s.dispatch.Unlock()
+	// Refresh and persist under the same admission slot used for an idempotent replay.
+	release, err := s.admit(r.Context())
+	if err != nil {
+		fail(w, http.StatusRequestTimeout, "canceled", err.Error())
+		return
+	}
+	defer release()
 	r, ok = s.authenticate(w, r)
 	if !ok {
 		return

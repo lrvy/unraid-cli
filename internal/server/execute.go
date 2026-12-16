@@ -16,6 +16,13 @@ import (
 
 var errDockerState = errors.New("container state does not allow this action")
 
+const serverJobBudget = 300 * time.Second
+
+// Admitted work retains the request's grants, but not its lifetime.
+func jobContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), serverJobBudget)
+}
+
 func (s *Server) execute(w http.ResponseWriter, r *http.Request, plan string, op operation) {
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" || len(key) > 128 {
@@ -72,24 +79,25 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request, plan string, op
 		failure.reply(w)
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
 	if op.a.ID == adapters.FlashBackupCreate {
 		retainLease = true
-		s.launchFlash(w, ctx, op, rec, lease)
+		s.launchFlash(w, r.Context(), op, rec, lease)
 		return
 	}
+	execCtx, cancel := jobContext(r.Context())
+	defer cancel()
 	if independentMembers(op.a.ID) {
-		s.executeMembers(w, r, op, rec)
+		s.executeMembers(w, r.WithContext(execCtx), op, rec)
 		return
 	}
 	switch op.a.ID {
 	case "system.exec.host", "docker.container.exec":
-		rec.Results = []runs.Result{s.executeCommand(ctx, op, op.targets[0])}
+		rec.Results = []runs.Result{s.executeCommand(execCtx, op, op.targets[0])}
 		s.finishMembers(w, op, rec, nil)
 	case "system.notifications.send":
-		s.sendNotification(w, ctx, op, rec)
+		s.sendNotification(w, execCtx, op, rec)
 	default:
-		s.executeDomain(w, ctx, op, rec)
+		s.executeDomain(w, execCtx, op, rec)
 	}
 }
 
