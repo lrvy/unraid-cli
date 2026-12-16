@@ -24,7 +24,16 @@ func dockerManagementActions() []Action {
 	}
 	texts := Schema{Type: "array", Items: &Str}
 	image := Object(props{"id": dockerImageID, "tags": texts, "digests": texts}, "id", "tags", "digests")
-	add("docker.container.inspect", "read", "container", props{"target": pattern("^[0-9a-f]{64}$")}, []string{"target"}, Schema{Type: "object", Properties: props{"Id": pattern("^[0-9a-f]{64}$")}, Required: []string{"Id"}}, "Full native inspect document for the authorized immutable ID", "docker_socket")
+	containerID := pattern("^[0-9a-f]{64}$")
+	inspectState := Object(props{
+		"Status": Str, "Running": Bool, "Paused": Bool, "Restarting": Bool, "StartedAt": Str, "FinishedAt": Str,
+	}, "Status", "Running", "Paused", "Restarting", "StartedAt", "FinishedAt")
+	inspect := Object(props{
+		"Id": containerID, "Name": Str, "Image": Str, "State": inspectState, "Created": Str, "Platform": Str,
+	}, "Id", "Name", "Image", "State", "Created")
+	const inspectSummary = "Allowlisted container summary for the authorized immutable ID"
+	add("docker.container.inspect", "read", "container", props{"target": containerID}, []string{"target"}, inspect, inspectSummary, "docker_socket")
+	actions[len(actions)-1].Summary = inspectSummary
 	volume := Object(props{"name": dockerName, "driver": Str, "scope": Str, "created_at": Str}, "name", "driver", "scope", "created_at")
 	add("docker.volume.list", "read", "volume", props{"target": dockerName}, nil, Object(props{"items": {Type: "array", Items: &volume}}, "items"), "Engine volume name, driver, scope and creation time", "docker_socket")
 	for _, verb := range []string{"create", "remove"} {
@@ -41,7 +50,6 @@ func dockerManagementActions() []Action {
 	add("docker.template.save", "write", "template", dockerTemplateSaveFields(), []string{"target"}, Schema{}, "Digest of the saved typed user template", "/boot/config/plugins")
 	add("docker.template.delete", "write", "template", props{"target": dockerName}, []string{"target"}, Schema{}, "Removed user template with no matching container and verified file absence", "/boot/config/plugins", "docker_socket")
 	add("docker.container.create", "write", "template", props{"target": dockerName, "start": Bool}, []string{"target"}, Schema{}, "Read back created container name, full ID, image, ownership and requested state", "docker_socket", "/boot/config/plugins")
-	containerID := pattern("^[0-9a-f]{64}$")
 	add("docker.container.update", "write", "container", props{"target": containerID}, []string{"target"}, Schema{}, "Verified replacement ID and image; retained the original until state readback", "docker_socket", "/boot/config/plugins")
 	add("docker.container.update_image", "exec", "container", props{"target": containerID, "networks": {Type: "array", Items: &dockerName, MaxItems: maxExplicitTargets - 1}}, []string{"target"}, Schema{}, "Verified replacement ID, image and retained network attachments", "docker_socket", "/boot/config/plugins")
 	serviceFields := props{

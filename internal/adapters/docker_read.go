@@ -12,6 +12,26 @@ import (
 	"time"
 )
 
+// ContainerSummary keeps the Engine's field names but only decodes public
+// identity and state. Even State can contain private errors and health logs.
+type ContainerSummary struct {
+	ID       string                `json:"Id"`
+	Name     string                `json:"Name"`
+	Image    string                `json:"Image"`
+	State    ContainerSummaryState `json:"State"`
+	Created  string                `json:"Created"`
+	Platform string                `json:"Platform,omitempty"`
+}
+
+type ContainerSummaryState struct {
+	Status     string `json:"Status"`
+	Running    bool   `json:"Running"`
+	Paused     bool   `json:"Paused"`
+	Restarting bool   `json:"Restarting"`
+	StartedAt  string `json:"StartedAt"`
+	FinishedAt string `json:"FinishedAt"`
+}
+
 type ContainerLogs struct {
 	ID        string `json:"id"`
 	Stdout    string `json:"stdout"`
@@ -44,16 +64,15 @@ func (d *Docker) getJSON(ctx context.Context, id, endpoint string, out any) erro
 	return json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(out)
 }
 
-func (d *Docker) InspectDocument(ctx context.Context, id string) (json.RawMessage, error) {
-	var v json.RawMessage
-	if err := d.getJSON(ctx, id, "json", &v); err != nil {
-		return nil, err
+func (d *Docker) ContainerSummary(ctx context.Context, id string) (ContainerSummary, error) {
+	var summary ContainerSummary
+	if err := d.getJSON(ctx, id, "json", &summary); err != nil {
+		return ContainerSummary{}, err
 	}
-	var key struct{ ID string }
-	if json.Unmarshal(v, &key) != nil || key.ID != id {
-		return nil, errTarget
+	if summary.ID != id || summary.State.Status == "" {
+		return ContainerSummary{}, errTarget
 	}
-	return v, nil
+	return summary, nil
 }
 
 func (d *Docker) Size(ctx context.Context, id string) (ContainerSize, error) {

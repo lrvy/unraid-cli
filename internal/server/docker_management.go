@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -106,18 +105,17 @@ func (s *Server) dockerManagementRead(ctx context.Context, op operation) (any, e
 	}
 	if op.a.ID == "docker.container.inspect" {
 		source, ok := s.Docker.(interface {
-			InspectDocument(context.Context, string) (json.RawMessage, error)
+			ContainerSummary(context.Context, string) (adapters.ContainerSummary, error)
 		})
 		if !ok {
 			return nil, errDockerManagement
 		}
 		id := op.targets[0]
-		doc, e := source.InspectDocument(ctx, id)
-		var key struct{ ID string }
-		if e != nil || json.Unmarshal(doc, &key) != nil || key.ID != id {
+		summary, err := source.ContainerSummary(ctx, id)
+		if err != nil || summary.ID != id {
 			return nil, errDockerManagement
 		}
-		return doc, nil
+		return summary, nil
 	}
 	d, ok := s.Docker.(dockerManagement)
 	if !ok {
