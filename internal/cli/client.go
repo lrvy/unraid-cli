@@ -94,7 +94,7 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 	server := fs.String("server", "https://127.0.0.1:19443", "agent URL")
 	tok := fs.String("token", "", "bearer token")
 	file := fs.String("token-file", "", "read bearer from file")
-	skip := fs.Bool("insecure", false, "skip TLS verification")
+	skip := fs.Bool("insecure", false, "skip TLS verification (refused off loopback)")
 	output := fs.String("output", "json", "output mode: json, jsonl or table")
 	fs.Bool("json", true, "JSON output (default)")
 	v := fs.Bool("version", false, "print version")
@@ -125,12 +125,16 @@ func Main(args []string, out, stderr io.Writer, version string) int {
 		fmt.Fprintln(stderr, "invalid agent URL")
 		return 2
 	}
-	if u.Scheme == "http" {
-		addr, _ := netip.ParseAddr(u.Hostname())
-		if !addr.IsLoopback() && !strings.EqualFold(u.Hostname(), "localhost") {
-			fmt.Fprintln(stderr, "TLS required outside loopback")
-			return 2
-		}
+	host := u.Hostname()
+	addr, _ := netip.ParseAddr(host)
+	loopback := addr.IsLoopback() || strings.EqualFold(host, "localhost")
+	if *skip && !loopback {
+		fmt.Fprintln(stderr, "--insecure is only allowed for localhost or a loopback IP address")
+		return 2
+	}
+	if u.Scheme == "http" && !loopback {
+		fmt.Fprintln(stderr, "TLS required outside loopback")
+		return 2
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: *skip}
@@ -242,7 +246,7 @@ Commands
 Global flags
   --server URL        agent base URL (default https://127.0.0.1:19443)
   --token | --token-file
-  --insecure          skip TLS verification (loopback only)
+  --insecure          skip TLS verification (refused off loopback)
   --output json|jsonl|table
                       data format on stdout (default json); diagnostics use stderr
 
