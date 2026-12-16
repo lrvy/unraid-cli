@@ -68,6 +68,7 @@ func run() {
 	xml := fmt.Sprintf("<domain type='kvm' id='7'><name>SPICE Fixture</name><uuid>%s</uuid><memory unit='KiB'>65536</memory><vcpu>1</vcpu><devices><graphics type='spice' port='%d'/></devices></domain>", vm, *port)
 	a.VMs = adapters.ConsoleMatrixVM(vm, xml)
 	handler := must(server.NewWithAdapters(state, "fixture", a))
+	defer handler.Close()
 	ts := httptest.NewUnstartedServer(handler)
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	check(err)

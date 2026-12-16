@@ -120,6 +120,7 @@ func TestLocalPolicyInvalidatesPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(agent.Close)
 	type M = map[string]any
 	call := func(method, path, key string, body M, want int) M {
 		t.Helper()

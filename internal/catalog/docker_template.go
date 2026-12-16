@@ -171,7 +171,6 @@ func validDockerTemplateEdit(m M) bool {
 	return true
 }
 
-
 // parseDeviceMapping splits Docker's host:container[:perm] device value.
 func parseDeviceMapping(value string) (hostPath, containerPath, perm string, mapped bool) {
 	first := strings.IndexByte(value, ':')

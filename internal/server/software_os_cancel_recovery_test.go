@@ -102,11 +102,13 @@ func (f *cancelRecoveryFixture) saveHeader() {
 
 func (f *cancelRecoveryFixture) restartForRecovery() {
 	f.t.Helper()
+	f.s.Close()
 	restarted, err := NewWithAdapters(f.s.Dir, f.s.Version, f.s.Adapters)
 	if err != nil {
 		f.t.Fatal("one recovery record prevented startup")
 	}
 	f.s = restarted
+	f.t.Cleanup(restarted.Close)
 }
 
 func (f *cancelRecoveryFixture) publicReceipt() M {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lrvy/unraid-cli/internal/adapters"
+	"github.com/lrvy/unraid-cli/internal/artifacts"
 	"github.com/lrvy/unraid-cli/internal/auth"
 	"github.com/lrvy/unraid-cli/internal/backends"
 	"github.com/lrvy/unraid-cli/internal/catalog"
@@ -185,6 +186,10 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 		actionReply(w, a, info)
 	default:
 		v, e := s.domainRead(r.Context(), op)
+		if errors.Is(e, artifacts.ErrLimit) {
+			artifactLimit(w)
+			return
+		}
 		if e != nil {
 			fail(w, 502, "backend", "cannot read target: "+e.Error())
 			return

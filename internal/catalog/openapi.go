@@ -55,7 +55,7 @@ func OpenAPI(actions []Action, version string) M {
 	upload := add("post", "/artifacts", nil, obj)
 	filename := parameter("X-Filename", "header", false)
 	filename["description"] = "Required for raw uploads"
-	upload["parameters"] = []M{filename, parameter("X-Action", "header", false), parameter("X-Target", "header", false)}
+	upload["parameters"] = []M{filename, parameter("X-Action", "header", true), parameter("X-Target", "header", true)}
 	upload["requestBody"] = M{"required": true, "content": M{
 		"application/octet-stream": media(binary),
 		"multipart/form-data":      media(M{"type": "object", "required": []string{"file"}, "properties": M{"file": binary}}),

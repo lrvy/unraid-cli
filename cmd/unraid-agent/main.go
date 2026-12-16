@@ -136,6 +136,7 @@ func serve(dir, mode, listen, cert, key string, approved []string) error {
 	if e != nil {
 		return e
 	}
+	defer s.Close()
 	state, e := config.Load(dir)
 	if e != nil {
 		return e

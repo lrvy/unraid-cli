@@ -272,7 +272,6 @@ type templateEngineDevice struct {
 	CgroupPermissions string `json:"CgroupPermissions"`
 }
 
-
 // parseDeviceMapping splits Docker's host[:container[:perm]] device syntax.
 // A mapping must name an absolute container path, so a bare permission suffix
 // like /dev/dri:bad is not accepted as a path.

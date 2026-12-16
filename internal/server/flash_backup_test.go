@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,6 +134,6 @@ func testFlashDownload(t *testing.T) {
 	}
 	f.state.Tokens[0].Actions = nil
 	f.save()
-	injected := check(t, f.req("POST", "/artifacts", f.admin, "", "ordinary artifact bytes"), 200)
+	injected := check(t, f.upload(f.admin, "system.info.get", "host", strings.NewReader("ordinary artifact bytes")), 200)
 	check(t, f.req("POST", p, f.admin, "", M{"input": M{"backup_ref": injected["id"]}}), 404)
 }

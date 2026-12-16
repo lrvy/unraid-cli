@@ -15,6 +15,7 @@ import (
 	"github.com/lrvy/unraid-cli/internal/policy"
 	"github.com/lrvy/unraid-cli/internal/runs"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"slices"
@@ -41,6 +42,8 @@ type Server struct {
 	vault       vault
 	mcpSessions mcpSessions
 	mcpTools    map[string]string
+	stopReclaim context.CancelFunc
+	reclaimDone chan struct{}
 }
 
 func New(dir, version string, d adapters.DockerAPI, x adapters.Execer) (*Server, error) {
@@ -61,13 +64,45 @@ func NewWithBackends(dir, version string, a adapters.Adapters, registry *capabil
 	s := &Server{registry: registry, resolver: resolver, Dir: dir, Version: version, Adapters: a, Now: time.Now, TTL: 300 * time.Second, plans: plans.Store{Dir: dir}, runs: runs.Store{Dir: dir}, artifacts: artifacts.Store{Dir: dir}, mux: http.NewServeMux()}
 	s.dispatch = make(chan struct{}, 1)
 	s.mcpTools = tools
+	if err := s.artifacts.Sweep(s.Now()); err != nil {
+		return nil, err
+	}
 	s.artifacts.RestoreFlash(s.Now)
 	if err := s.recoverOSCancellations(context.Background()); err != nil {
 		return nil, err
 	}
 	s.routes()
+	ctx, cancel := context.WithCancel(context.Background())
+	s.stopReclaim, s.reclaimDone = cancel, make(chan struct{})
+	go s.reclaim(ctx)
 	return s, nil
 }
+
+const reclaimInterval = time.Minute
+
+func (s *Server) reclaim(ctx context.Context) {
+	defer close(s.reclaimDone)
+	ticker := time.NewTicker(reclaimInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			if err := s.artifacts.Sweep(now); err != nil {
+				log.Print("ordinary artifact sweep failed")
+			}
+		}
+	}
+}
+
+// Close stops background reclamation. Call after shutting down the HTTP server.
+func (s *Server) Close() {
+	s.stopReclaim()
+	<-s.reclaimDone
+	s.vault.clear()
+}
+
 func (s *Server) routes() {
 	for _, method := range []string{"POST", "GET", "DELETE"} {
 		s.mux.HandleFunc(method+" /mcp", s.mcp)

@@ -174,24 +174,22 @@ func TestAgentAcceptedStopLostResponse(t *testing.T) {
 			if err := config.Save(stateDir, state); err != nil {
 				t.Fatal(err)
 			}
-			var active *httptest.Server
-			t.Cleanup(func() {
-				if active != nil {
-					active.Close()
-				}
-			})
+			stop := func() {}
+			t.Cleanup(func() { stop() })
 			restart := func() lossGateway {
 				t.Helper()
-				if active != nil {
-					active.Close()
-				}
+				stop()
 				local, _ := adapters.NewFake()
 				local.Docker = adapters.NewDocker(path)
 				handler, err := server.NewWithAdapters(stateDir, "v0.1.0", local)
 				if err != nil {
 					t.Fatal(err)
 				}
-				active = httptest.NewTLSServer(handler)
+				active := httptest.NewTLSServer(handler)
+				stop = func() {
+					active.Close()
+					handler.Close()
+				}
 				g.base, g.client = active.URL, active.Client()
 				return g
 			}

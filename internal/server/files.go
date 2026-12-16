@@ -32,13 +32,25 @@ func scope(w http.ResponseWriter, r *http.Request, action, target string) bool {
 	}
 	return true
 }
+
+// Keep stream failures distinct from filesystem failures during publication.
+var errUploadBody = errors.New("upload too large or incomplete")
+
+type uploadReader struct{ io.Reader }
+
+func (r uploadReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		return n, errUploadBody
+	}
+	return n, err
+}
+
 func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	action, target := r.Header.Get("X-Action"), r.Header.Get("X-Target")
-	if action == "" {
-		action = "system.info.get"
-	}
-	if target == "" {
-		target = "host"
+	if action == "" || target == "" {
+		invalid(w)
+		return
 	}
 	if !scope(w, r, action, target) {
 		return
@@ -65,20 +77,28 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		invalid(w)
 		return
 	}
-	b, e := io.ReadAll(reader)
-	if e != nil {
-		fail(w, 413, "body_limit", "upload too large or incomplete")
-		return
-	}
-	m := artifacts.Meta{ID: disk.ID(), Owner: auth.From(r.Context()).ID, Filename: name, Action: action, Target: target, Expires: s.Now().Add(time.Hour)}
-	if s.artifacts.Put(m, b) != nil {
-		internal(w)
+	now := s.Now()
+	m := artifacts.Meta{ID: disk.ID(), Owner: auth.From(r.Context()).ID, Filename: name, Action: action, Target: target, Expires: now.Add(time.Hour)}
+	if err := s.artifacts.PutReader(m, uploadReader{reader}, now); err != nil {
+		switch {
+		case errors.Is(err, artifacts.ErrLimit):
+			artifactLimit(w)
+		case errors.Is(err, errUploadBody):
+			fail(w, 413, "body_limit", errUploadBody.Error())
+		default:
+			internal(w)
+		}
 		return
 	}
 	reply(w, 200, m)
 }
+func artifactLimit(w http.ResponseWriter) {
+	fail(w, 413, "size_limit", "artifact storage limit reached")
+}
+
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
-	m, e := s.artifacts.Get(r.PathValue("id"))
+	id := r.PathValue("id")
+	m, e := s.artifacts.Get(id)
 	if errors.Is(e, os.ErrNotExist) {
 		s.serveFlashBytes(w, r)
 		return
@@ -94,13 +114,17 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	if !scope(w, r, m.Action, m.Target) {
 		return
 	}
-	if !s.Now().Before(m.Expires) {
+	if now := s.Now(); !now.Before(m.Expires) {
+		if err := s.artifacts.RemoveExpired(id, now); err != nil {
+			internal(w)
+			return
+		}
 		fail(w, 410, "expired", "artifact expired")
 		return
 	}
-	f, e := os.Open(s.artifacts.BytesPath(m.ID))
+	f, e := os.Open(s.artifacts.BytesPath(id))
 	if e != nil {
-		internal(w)
+		lookupError(w, e)
 		return
 	}
 	defer f.Close()
@@ -120,26 +144,51 @@ type credential struct {
 	owner, action, target, secret string
 	expires                       time.Time
 }
+type vaultEntry struct {
+	credential
+	timer *time.Timer
+}
 type vault struct {
 	mu    sync.Mutex
-	items map[string]credential
+	items map[string]vaultEntry
 }
 
 func (v *vault) put(c credential, now time.Time) string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.items == nil {
-		v.items = map[string]credential{}
+		v.items = make(map[string]vaultEntry)
 	}
-	for k, x := range v.items {
-		if !now.Before(x.expires) {
-			delete(v.items, k)
+	for ref, entry := range v.items {
+		if !now.Before(entry.expires) {
+			v.removeLocked(ref)
 		}
 	}
 	id := disk.ID()
-	v.items[id] = c
+	// Capture only the opaque reference, not the secret, in the callback.
+	timer := time.AfterFunc(c.expires.Sub(now), func() {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		delete(v.items, id)
+	})
+	v.items[id] = vaultEntry{c, timer}
 	return id
 }
+
+// The caller holds mu and has verified that ref exists.
+func (v *vault) removeLocked(ref string) {
+	v.items[ref].timer.Stop()
+	delete(v.items, ref)
+}
+
+func (v *vault) clear() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for ref := range v.items {
+		v.removeLocked(ref)
+	}
+}
+
 func (v *vault) take(ref, owner, action, target string, now time.Time) (string, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -147,7 +196,7 @@ func (v *vault) take(ref, owner, action, target string, now time.Time) (string, 
 	if !ok || owner != c.owner || action != c.action || target != c.target || !now.Before(c.expires) {
 		return "", false
 	}
-	delete(v.items, ref)
+	v.removeLocked(ref)
 	return c.secret, true
 }
 func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +234,7 @@ func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub := auth.From(r.Context())
-	ref := s.vault.put(credential{sub.ID, in.Action, in.Target, in.Secret, s.Now().Add(5 * time.Minute)}, s.Now())
+	now := s.Now()
+	ref := s.vault.put(credential{sub.ID, in.Action, in.Target, in.Secret, now.Add(5 * time.Minute)}, now)
 	reply(w, 200, M{"ref": ref})
 }

@@ -18,7 +18,7 @@ func TestA1Access(t *testing.T) {
 	if len(f.docker.Calls)+f.docker.Inspections != 0 {
 		t.Fatal("denied call reached backend")
 	}
-	meta := check(t, f.req("POST", "/artifacts", f.reader, "", "payload"), 200)
+	meta := check(t, f.upload(f.reader, "system.info.get", "host", strings.NewReader(`"payload"`)), 200)
 	path := "/artifacts/" + meta["id"].(string)
 	if w := f.req("GET", path, f.reader, "", nil); w.Code != 200 || w.Body.String() != `"payload"` {
 		t.Fatal("download mismatch")
@@ -73,7 +73,7 @@ func TestBoundFilesAndSecrets(t *testing.T) {
 	f := setup(t)
 	now := time.Now()
 	f.s.Now = func() time.Time { return now }
-	m := check(t, f.req("POST", "/artifacts", f.reader, "", "payload"), 200)
+	m := check(t, f.upload(f.reader, "system.info.get", "host", strings.NewReader(`"payload"`)), 200)
 	now = now.Add(time.Hour)
 	check(t, f.req("GET", "/artifacts/"+m["id"].(string), f.reader, "", nil), 410)
 	secret := "synthetic protected input"

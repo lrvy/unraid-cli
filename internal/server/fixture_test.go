@@ -6,6 +6,7 @@ import (
 	"github.com/lrvy/unraid-cli/internal/adapters"
 	"github.com/lrvy/unraid-cli/internal/config"
 	"github.com/lrvy/unraid-cli/internal/disk"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -48,6 +49,9 @@ func (f *fixture) save() {
 }
 func (f *fixture) restart() {
 	f.t.Helper()
+	if f.s != nil {
+		f.s.Close()
+	}
 	a, _ := adapters.NewFake()
 	a.Docker = f.docker
 	a.Exec = f.exec
@@ -56,6 +60,7 @@ func (f *fixture) restart() {
 		f.t.Fatal(e)
 	}
 	f.s = s
+	f.t.Cleanup(s.Close)
 }
 func (f *fixture) req(method, path, token, key string, v any) *httptest.ResponseRecorder {
 	var b []byte
@@ -69,7 +74,16 @@ func (f *fixture) req(method, path, token, key string, v any) *httptest.Response
 	if key != "" {
 		r.Header.Set("Idempotency-Key", key)
 	}
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, r)
+	return w
+}
+func (f *fixture) upload(token, action, target string, body io.Reader) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", base+"/artifacts", body)
+	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("X-Filename", "synthetic.bin")
+	r.Header.Set("X-Action", action)
+	r.Header.Set("X-Target", target)
 	w := httptest.NewRecorder()
 	f.s.ServeHTTP(w, r)
 	return w

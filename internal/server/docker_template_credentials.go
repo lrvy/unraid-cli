@@ -23,7 +23,7 @@ func (s *Server) templateCredentials(op operation, consume bool) (map[string]str
 	}
 	if consume {
 		for ref := range secrets {
-			delete(s.vault.items, ref)
+			s.vault.removeLocked(ref)
 		}
 	}
 	return secrets, nil
