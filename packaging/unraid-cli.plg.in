@@ -17,6 +17,10 @@
         project="https://github.com/&github;"
         readme="https://github.com/&github;#readme">
 
+<DESCRIPTION>
+Token-scoped remote management for Unraid 7.4.1+ with preflight plans, idempotent writes and verifiable receipts.
+</DESCRIPTION>
+
 <CHANGES>
 <![CDATA[
 ### @VERSION@
