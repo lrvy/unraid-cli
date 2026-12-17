@@ -47,6 +47,18 @@ Markdown="false"
       #uc-groups .read { background: #25a56f30; }
       #uc-groups .write { background: #3185e530; }
       #uc-groups .exec { background: #e8703038; }
+      /* Collapsed permission groups by default; keep the summary readable. */
+      #uc-groups-details { margin: .6em 0; }
+      #uc-groups-details > summary { cursor: pointer; font-weight: bold; padding: .2em 0; }
+      #uc-groups-details[open] > summary { margin-bottom: .4em; }
+      .uc-hint { color: var(--text-muted, #8a94a6); font-weight: normal; font-size: .9em; }
+      /* Token list polish: status badge + monospace id + tighter rows. */
+      #uc-tokens .uc-badge { display: inline-block; border-radius: .35em; padding: .05em .45em; font-size: .85em; font-weight: bold; }
+      #uc-tokens .uc-badge.active { background: #25a56f30; color: inherit; }
+      #uc-tokens .uc-badge.revoked { background: #e8703038; color: inherit; }
+      #uc-tokens .uc-id { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9em; opacity: .85; }
+      #uc-tokens td:nth-child(1) { word-break: break-all; }
+      #uc-tokens td:nth-child(5) button { font-size: .9em; padding: .1em .5em; }
     </style>
     <div id="uc-tokens"></div>
     <form id="uc-issue">
@@ -58,8 +70,11 @@ Markdown="false"
         <label><input type="checkbox" name="replace"> Replace these grants with the selection below</label>
       </div>
       <p><label>Template <select name="template"></select></label> <span id="uc-description"></span></p>
-      <p>Write includes Read. Exec is separate and includes privileged operations such as image pulls and host commands. Local policy and command allowlists still apply.</p>
-      <table id="uc-groups" aria-label="Permission groups by domain"></table>
+      <details id="uc-groups-details">
+        <summary>Permission groups <span id="uc-groups-summary" class="uc-hint"></span></summary>
+        <p>Write includes Read. Exec is separate and includes privileged operations such as image pulls and host commands. Local policy and command allowlists still apply.</p>
+        <table id="uc-groups" aria-label="Permission groups by domain"></table>
+      </details>
       <p id="uc-selection" role="status"></p>
       <label><input type="checkbox" name="restrict"> Restrict targets</label>
       <p id="uc-targets" hidden><label>Target keys (comma separated) <input name="targets" size="45" placeholder="share:media, share:backups"></label></p>
