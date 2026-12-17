@@ -1,6 +1,7 @@
 Menu="NetworkServices"
 Title="Unraid CLI"
 Icon="icon-terminal"
+Markdown="false"
 ---
 <?php $unraidCliCSRF = $var['csrf_token'] ?? ''; ?>
 <div id="unraid-cli-settings" data-proof="<?=htmlspecialchars($unraidCliCSRF, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')?>">
