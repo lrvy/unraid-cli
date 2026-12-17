@@ -3,13 +3,14 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 )
 
-var engineContainerID = regexp.MustCompile("^[0-9a-f]{64}$")
+// ErrInvalidDockerInventory indicates an Engine response that cannot satisfy the inventory contract.
+var ErrInvalidDockerInventory = errors.New("invalid Engine container inventory")
 
 // DockerContainer is one row of the Engine container inventory.
 type DockerContainer struct {
@@ -37,11 +38,14 @@ func (d *Docker) Containers(ctx context.Context) (List[DockerContainer], error) 
 		Status string   `json:"Status"`
 	}
 	if e = json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&rows); e != nil {
+		if _, ok := errors.AsType[*json.UnmarshalTypeError](e); ok {
+			return List[DockerContainer]{}, ErrInvalidDockerInventory
+		}
 		return out, e
 	}
 	for _, row := range rows {
-		if !engineContainerID.MatchString(row.ID) {
-			return List[DockerContainer]{}, errTarget
+		if !fullContainerID.MatchString(row.ID) {
+			return List[DockerContainer]{}, ErrInvalidDockerInventory
 		}
 		name := ""
 		if len(row.Names) > 0 {

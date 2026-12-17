@@ -33,6 +33,7 @@ type EngineStatusError struct{ StatusCode int }
 func (e *EngineStatusError) Error() string { return fmt.Sprintf("engine returned %d", e.StatusCode) }
 
 type DockerAPI interface {
+	Containers(context.Context) (List[DockerContainer], error)
 	Inspect(context.Context, string) (Container, error)
 	Logs(context.Context, string, int) (ContainerLogs, error)
 	Stats(context.Context, string) (ContainerStats, error)

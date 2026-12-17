@@ -3,8 +3,28 @@ package adapters
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 )
+
+// Containers projects the same state that Inspect and Change use, including
+// stopped containers. Names and images are synthetic in the in-memory Engine.
+func (f *FakeDocker) Containers(context.Context) (List[DockerContainer], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := List[DockerContainer]{Items: make([]DockerContainer, 0, len(f.States))}
+	for _, id := range slices.Sorted(maps.Keys(f.States)) {
+		c := f.States[id]
+		if c.ID != id || !fullContainerID.MatchString(id) {
+			return List[DockerContainer]{}, ErrInvalidDockerInventory
+		}
+		out.Items = append(out.Items, DockerContainer{
+			ID: id, Name: "fake-" + id, Image: "fake:latest", State: c.State, Status: c.State,
+		})
+	}
+	return out, nil
+}
 
 func (f *FakeDocker) Logs(_ context.Context, id string, tail int) (ContainerLogs, error) {
 	f.mu.Lock()

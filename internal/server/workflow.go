@@ -186,6 +186,10 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 		actionReply(w, a, info)
 	default:
 		v, e := s.domainRead(r.Context(), op)
+		if errors.Is(e, adapters.ErrInvalidDockerInventory) {
+			internal(w) // Same fail-closed response as an invalid row in actionReply.
+			return
+		}
 		if errors.Is(e, artifacts.ErrLimit) {
 			artifactLimit(w)
 			return
