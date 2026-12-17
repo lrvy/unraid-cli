@@ -1,4 +1,4 @@
-# unraid-cli
+**unraid-cli**
 
 Token-scoped remote management for Unraid 7.4.1+ with preflight plans,
 idempotent writes and verifiable receipts.
