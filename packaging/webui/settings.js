@@ -175,6 +175,13 @@
     generation = state.generation; policyVersion = state.policy_version;
     for (const name of ['service','listen','tls_cert','tls_key','graphql_key_file']) endpoint.elements[name].value = state.endpoint[name];
     policy.elements.global.value = state.mode;
+    // The policy list stays collapsed; its summary carries the current state.
+    const pol = el('policy-summary');
+    if (pol) {
+      const writes = (state.domains || []).filter(d => state.policy[d] === 'read_write');
+      pol.textContent = '— global ' + state.mode.replace('_', ' ') +
+        (writes.length ? ', write enabled: ' + writes.join(', ') : ', no domain writable');
+    }
     el('domains').replaceChildren();
     for (const d of state.domains) {
       const line = document.createElement('p'), label = make('label', d + ' '), sel = document.createElement('select');

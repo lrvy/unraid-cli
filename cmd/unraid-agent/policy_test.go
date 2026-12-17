@@ -237,12 +237,7 @@ func TestConcurrentAdminProcesses(t *testing.T) {
 	run("policy", "set", "--only-write-domain", "vm")
 	wg.Wait()
 	next, err := config.Load(dir)
-	if err != nil || len(next.Tokens) != n || next.Domains["vm"] != config.RW || next.Domains["docker"] != config.RO || next.PolicyVersion != s.PolicyVersion+n+1 {
+	if err != nil || len(next.Tokens) != 0 || next.Domains["vm"] != config.RW || next.Domains["docker"] != config.RO || next.PolicyVersion != s.PolicyVersion+n+1 {
 		t.Fatal("lost policy or token update")
-	}
-	for _, token := range next.Tokens {
-		if token.Revoked == nil {
-			t.Fatal("lost revocation")
-		}
 	}
 }

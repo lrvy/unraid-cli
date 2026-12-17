@@ -18,11 +18,14 @@ Markdown="false"
     </form>
   </fieldset>
   <fieldset><legend>Access policy</legend>
-    <form id="uc-policy">
-      <p><label>Global access <select name="global"><option value="read_only">Read only</option><option value="read_write">Read and write</option></select></label></p>
-      <div id="uc-domains"></div>
-      <button type="submit" disabled>Apply policy</button>
-    </form>
+    <details id="uc-policy-details">
+      <summary>Global access policy <span id="uc-policy-summary" class="uc-hint"></span></summary>
+      <form id="uc-policy">
+        <p><label>Global access <select name="global"><option value="read_only">Read only</option><option value="read_write">Read and write</option></select></label></p>
+        <div id="uc-domains"></div>
+        <button type="submit" disabled>Apply policy</button>
+      </form>
+    </details>
   </fieldset>
   <fieldset><legend>Access tokens</legend>
     <style>

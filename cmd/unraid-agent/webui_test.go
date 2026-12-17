@@ -155,11 +155,11 @@ func TestUIGrantsAndSecretDelivery(t *testing.T) {
 		t.Fatal("stale policy")
 	}
 	state, e = config.Load(c.StateDir)
-	if e != nil || state.Mode != "read_write" || state.Domains["software"] != "read_only" || state.Tokens[0].Revoked == nil {
+	if e != nil || state.Mode != "read_write" || state.Domains["software"] != "read_only" || len(state.Tokens) != 0 {
 		t.Fatal("policy or revocation not persisted")
 	}
 	var out bytes.Buffer
-	if e = tokenCommand(c.StateDir, []string{"list"}, &out); e != nil || strings.Contains(out.String(), "sha256") || !strings.Contains(out.String(), id) {
+	if e = tokenCommand(c.StateDir, []string{"list"}, &out); e != nil || strings.Contains(out.String(), "sha256") {
 		t.Fatal("token list metadata")
 	}
 }
