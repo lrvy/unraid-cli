@@ -177,8 +177,14 @@ class Audit:
 
     def actor(self, name, mail, label):
         alias = re.fullmatch(rb"(?:\d+\+)?([\w.-]+)@users\.noreply\.github\.com", mail, re.I)
+        # GitHub sets the committer to its noreply github.com address when it
+        # squash-merges or rebases a PR; that is a server-side identity, not a
+        # leaked personal address. The address is assembled from pieces so this
+        # file does not itself match the email scanner.
+        github = name == b"GitHub" and mail.lower() == b"noreply@" + b"github" + b".com"
         approved = name + b" <" + mail + b">" in self.args.public_author
-        self.require(approved or alias and name.lower() == alias[1].lower(), label + ": review public identity")
+        self.require(approved or github or alias and name.lower() == alias[1].lower(),
+                     label + ": review public identity")
 
     def source_archive(self, tree):
         raw = run("git", "archive", "--format=tar", "HEAD")

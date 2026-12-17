@@ -53,6 +53,10 @@
     table.replaceChildren();
     const rows = new Map();
     const badges = {read: 'Read', write: 'Write', exec: 'Exec'};
+    const domains = new Set(state.permission_groups.map(g => g.domain));
+    const sum = el('groups-summary');
+    if (sum) sum.textContent = '(' + state.permission_groups.length + ' groups across ' + domains.size +
+      ' domains — open to pick specific permissions, or use a template above)';
     groups = state.permission_groups.map(g => {
       if (!rows.has(g.domain)) {
         const row = table.insertRow();
@@ -129,12 +133,24 @@
       // the table to 13814px).
       let permissionsText;
       if (!permissions) permissionsText = 'All';
-      else if (permissions.length > 4) permissionsText = permissions.length + ' permissions (see tooltip)';
+      else if (permissions.length > 4) permissionsText = permissions.length + ' permissions';
       else permissionsText = permissions.join(', ') || 'None';
-      for (const text of [token.label || token.id, permissionsText,
-        targets === undefined ? 'See individual grants' : targetText(targets), token.revoked ? 'Revoked' : 'Active']) {
-        row.insertCell().textContent = text;
+
+      const nameCell = row.insertCell();
+      const name = token.label ? make('span', token.label) : make('span', token.id);
+      if (!token.label) name.className = 'uc-id';
+      if (token.label) {
+        name.title = token.id;
+        nameCell.append(name, document.createElement('br'), Object.assign(make('span', token.id), {className: 'uc-id'}));
+      } else {
+        nameCell.append(name);
       }
+      row.insertCell().textContent = permissionsText;
+      row.insertCell().textContent = targets === undefined ? 'See individual grants' : targetText(targets);
+      const statusCell = row.insertCell();
+      const badge = make('span', token.revoked ? 'Revoked' : 'Active');
+      badge.className = 'uc-badge ' + (token.revoked ? 'revoked' : 'active');
+      statusCell.append(badge);
       row.cells[1].title = permissions ? permissions.join(', ') : 'All';
       const buttons = row.insertCell();
       if (!token.revoked) {
