@@ -27,6 +27,19 @@ Markdown="false"
   <fieldset><legend>Access tokens</legend>
     <style>
       #uc-tokens, #uc-current { overflow-wrap: anywhere; }
+      /* Token list: a grants cell can hold dozens of action ids — bound the
+         table so a long row never pushes the whole page sideways (a 387-char
+         Permissions cell made the table 13814px wide). */
+      #uc-tokens { max-width: 100%; overflow-x: auto; }
+      #uc-tokens table { table-layout: fixed; width: 100%; max-width: 100%; }
+      #uc-tokens th, #uc-tokens td { text-align: left; padding: .35em .5em; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+      #uc-tokens td:nth-child(1), #uc-tokens th:nth-child(1) { width: 18%; }
+      #uc-tokens td:nth-child(2), #uc-tokens th:nth-child(2) { width: 44%; }
+      #uc-tokens td:nth-child(3), #uc-tokens th:nth-child(3) { width: 14%; }
+      #uc-tokens td:nth-child(4), #uc-tokens th:nth-child(4) { width: 10%; }
+      #uc-tokens td:nth-child(5), #uc-tokens th:nth-child(5) { width: 14%; }
+      #uc-tokens td:nth-child(5) button { margin: 0 .2em .2em 0; }
+      #uc-groups { width: 100%; table-layout: fixed; }
       #uc-groups th { text-align: left; padding-right: 1em; }
       #uc-groups td { padding: .35em .7em; }
       #uc-groups label { cursor: pointer; white-space: nowrap; }
