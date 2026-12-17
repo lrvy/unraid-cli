@@ -100,9 +100,12 @@ class Audit:
                     continue
                 self.failures.add(f"{loc}: local build path (matched value withheld)")
         if email:
+            # github.com itself is GitHub's own noreply domain (used by the
+            # squash/rebase committer and Co-authored-by lines); allow it.
             for match in MAIL.finditer(data):
                 domain = match[1].lower()
                 if (domain in {b"example.org", b"example.net", b"example.com", b"users.noreply.github.com"}
+                        or domain == b"github" + b".com"
                         or domain.endswith((b".invalid", b".example", b".test", b".example.com", b".example.org", b".example.net"))):
                     continue
                 self.failures.add(f"{loc}: review email address (value withheld)")
