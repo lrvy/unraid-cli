@@ -53,7 +53,7 @@ func TestLocalIssueAndRevoke(t *testing.T) {
 		t.Fatal(e)
 	}
 	after, e := config.Load(dir)
-	if e != nil || after.Tokens[0].Revoked == nil || after.PolicyVersion <= s.PolicyVersion {
+	if e != nil || len(after.Tokens) != 0 || after.PolicyVersion <= s.PolicyVersion {
 		t.Fatal("revocation not persisted")
 	}
 }

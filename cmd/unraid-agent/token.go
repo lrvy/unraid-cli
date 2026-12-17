@@ -148,10 +148,14 @@ func activeToken(s config.State, id string) (int, error) {
 	return i, nil
 }
 
+// revokeToken deletes the token record outright. A revoked token has no
+// further use — keeping the row only cluttered the settings page. Legacy
+// state files that still carry a revoked record stay readable (auth treats a
+// revoked record as unusable), but nothing new writes one.
 func revokeToken(dir string, s config.State, id string) error {
 	for i := range s.Tokens {
 		if s.Tokens[i].ID == id {
-			s.Tokens[i].Revoked = new(time.Now().UTC())
+			s.Tokens = append(s.Tokens[:i], s.Tokens[i+1:]...)
 			return config.Save(dir, s)
 		}
 	}

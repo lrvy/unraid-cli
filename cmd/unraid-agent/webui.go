@@ -60,6 +60,11 @@ func publicToken(t config.Token) tokenMeta {
 func publicTokens(s config.State) []tokenMeta {
 	rows := make([]tokenMeta, 0, len(s.Tokens))
 	for _, t := range s.Tokens {
+		// A revoked token is removed on revoke; legacy state files that still
+		// carry one do not belong in the list.
+		if t.Revoked != nil {
+			continue
+		}
 		rows = append(rows, publicToken(t))
 	}
 	return rows
