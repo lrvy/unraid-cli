@@ -25,7 +25,7 @@ Registration establishes a route, not a successful workflow. Counts come from th
 
 **Guest-readback** requires a separate installed-guest case and independent native evidence on the identified build. The current guest gate was **skipped** (no guest run for this change): zero new guest successes claimed. Historical readbacks, negative-only observations, partial progress, appliance results and skips remain attributed to their original runs below; they are not added to the current fixture count.
 
-**Version decision:** the Makefile builds `v2026.12.17.0003` for development — the version is `vYYYY.MM.DD.NNNN`: the build date plus a 4-digit per-day sequence (v0.1.4-alpha was tagged at 2f49e37, v0.1.3-alpha at 94b723c). The SPEC's `v0.1.0` release target and full A1–A9 gate have not been met by this ledger check. No release, package or tag is authorized by these counts.
+**Version decision:** the Makefile builds `v2026.12.17.0004` for development — the version is `vYYYY.MM.DD.NNNN`: the build date plus a 4-digit per-day sequence (v0.1.4-alpha was tagged at 2f49e37, v0.1.3-alpha at 94b723c). The SPEC's `v0.1.0` release target and full A1–A9 gate have not been met by this ledger check. No release, package or tag is authorized by these counts.
 
 ## Re-verification on the 2026-12-11 candidate (guest: Unraid 7.4.1, kernel 6.18.64-Unraid)
 

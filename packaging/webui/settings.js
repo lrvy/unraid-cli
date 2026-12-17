@@ -124,10 +124,18 @@
       const row = body.insertRow();
       const permissions = token.groups || token.actions;
       const targets = commonTargets(token);
-      for (const text of [token.label || token.id, permissions ? permissions.join(', ') || 'None' : 'All',
+      // Long action lists are unreadable in a table cell; show a count and let
+      // the row tooltip carry the full list (a 387-char cell used to stretch
+      // the table to 13814px).
+      let permissionsText;
+      if (!permissions) permissionsText = 'All';
+      else if (permissions.length > 4) permissionsText = permissions.length + ' permissions (see tooltip)';
+      else permissionsText = permissions.join(', ') || 'None';
+      for (const text of [token.label || token.id, permissionsText,
         targets === undefined ? 'See individual grants' : targetText(targets), token.revoked ? 'Revoked' : 'Active']) {
         row.insertCell().textContent = text;
       }
+      row.cells[1].title = permissions ? permissions.join(', ') : 'All';
       const buttons = row.insertCell();
       if (!token.revoked) {
         const edit = make('button', 'Edit');
