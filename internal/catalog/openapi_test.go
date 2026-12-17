@@ -46,7 +46,8 @@ func TestBatchTargetLimits(t *testing.T) {
 		ids[i] = fmt.Sprintf("%064x", i+1)
 		names[i] = fmt.Sprintf("item-%04d", i+1)
 	}
-	run := OpenAPI(nil, "test")["components"].(M)["schemas"].(M)["Run"].(Schema)
+	a, _ := Find("docker.containers", "rebuild_all")
+	run := OpenAPI([]Action{a}, "test")["components"].(M)["schemas"].(M)["Run"].(Schema).OneOf[0]
 	if !run.Properties["targets"].Valid(ids[:maxExplicitTargets]) || !run.Properties["members"].Valid(ids) {
 		t.Fatal("OpenAPI Run must allow a full batch and larger wildcard expansions")
 	}

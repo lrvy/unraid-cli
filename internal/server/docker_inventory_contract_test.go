@@ -53,6 +53,38 @@ func TestDockerInventoryHost(t *testing.T) {
 	check(t, f.req("POST", life+"plans", f.admin, "", M{"action": "stop", "input": M{"target": first}}), 403)
 }
 
+func TestDockerInventoryEngineReadback(t *testing.T) {
+	var calls atomic.Int32
+	d, _ := newGatewayDocker(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "GET" || r.URL.RequestURI() != "/containers/json?all=true" {
+			t.Errorf("unexpected Engine request: %s %s", r.Method, r.URL.RequestURI())
+			http.NotFound(w, r)
+			return
+		}
+		json.NewEncoder(w).Encode([]M{
+			{"Id": first, "Names": []string{"/web"}, "Image": "web:v2", "State": "running", "Status": "Up 3 hours"},
+			{"Id": second, "Names": []string{"/db"}, "Image": "db:v1", "State": "exited", "Status": "Exited (0)"},
+		})
+	})
+	f := setup(t)
+	f.s.Docker = d
+	grantHostInventory(f)
+	check(t, f.req("POST", inventoryPath, f.admin, "", M{"input": M{"unexpected": true}}), 422)
+	if calls.Load() != 0 {
+		t.Fatal("invalid request reached Engine")
+	}
+	out := check(t, f.req("POST", inventoryPath, f.admin, "", M{"input": M{}}), 200)
+	want := M{"items": []any{
+		M{"id": first, "name": "web", "image": "web:v2", "state": "running", "status": "Up 3 hours"},
+		M{"id": second, "name": "db", "image": "db:v1", "state": "exited", "status": "Exited (0)"},
+	}}
+	if calls.Load() != 1 || !reflect.DeepEqual(out, want) {
+		t.Fatalf("Engine requests=%d; inventory=%v", calls.Load(), out)
+	}
+	t.Log("ledger-readback", "docker.container.list")
+}
+
 func TestDockerInventoryScopedDenialBeforeEngineIO(t *testing.T) {
 	var requests atomic.Int32
 	d, _ := newGatewayDocker(t, func(w http.ResponseWriter, r *http.Request) {

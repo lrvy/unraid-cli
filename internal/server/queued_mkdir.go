@@ -171,7 +171,7 @@ func (s *Server) replayQueuedMkdir(w http.ResponseWriter, ctx context.Context, o
 	}
 	defer lease.Close()
 	rec, err = s.runs.Get(rec.ID)
-	if err != nil {
+	if err != nil || validatedOutput(op.a, rec) == nil {
 		internal(w)
 		return true
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -69,6 +70,17 @@ func TestDockerRebuildAuthorizationAndReplay(t *testing.T) {
 	}
 	engine.rows[0].Version = "v1"
 	got := h.apply(action, input, "scope-rebuild", first, strings.Repeat("e", 64))
+	doc := check(t, h.req("GET", "/openapi.json", h.admin, "", nil), 200)
+	generic := publishedSchema(t, doc["components"].(M)["schemas"].(M)["Run"])
+	submission := publishedSchema(t, doc["paths"].(M)[apply].(M)["post"].(M)["x-action"].(M)["output_schema"])
+	if !reflect.DeepEqual(got["network_providers"], []any{provider}) || !generic.Valid(got) || !submission.Valid(got) {
+		t.Fatal("scoped rebuild does not match both advertised receipt schemas")
+	}
+	malformed := maps.Clone(got)
+	malformed["results"] = []any{M{"target": first, "status": "succeeded", "evidence": M{"not_a_ref": true}}}
+	if generic.Valid(malformed) || submission.Valid(malformed) {
+		t.Fatal("untyped rebuild evidence was accepted")
+	}
 	if slices.Contains(engine.queries, "*") || slices.Contains(engine.queries, second) || !slices.Equal(engine.writes, []string{first}) {
 		t.Fatal("scoped apply disclosed or repeated unrelated work")
 	}

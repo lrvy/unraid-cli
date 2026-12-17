@@ -76,6 +76,11 @@ func (f *fixture) req(method, path, token, key string, v any) *httptest.Response
 	}
 	w := httptest.NewRecorder()
 	f.s.ServeHTTP(w, r)
+	// Bind a ledger case to the action it actually invoked, not a neighboring
+	// plan, a metadata probe or just a passing test name. Never log the input.
+	if workflow, verb, ok := strings.Cut(strings.TrimPrefix(path, "/workflows/"), "/actions/"); ok && method == "POST" {
+		f.t.Logf("ledger-request %s.%s %d", workflow, verb, w.Code)
+	}
 	return w
 }
 func (f *fixture) upload(token, action, target string, body io.Reader) *httptest.ResponseRecorder {

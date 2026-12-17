@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"slices"
 
@@ -51,7 +50,7 @@ func (s *Server) replyExisting(w http.ResponseWriter, ctx context.Context, a cat
 		defer lease.Close()
 		// The writer may have persisted its terminal receipt just before unlock.
 		rec, err = s.runs.Get(rec.ID)
-		if err != nil {
+		if err != nil || validatedOutput(a, rec) == nil {
 			internal(w)
 			return
 		}
@@ -77,22 +76,23 @@ func (s *Server) replyExisting(w http.ResponseWriter, ctx context.Context, a cat
 		}
 	}
 	if observe := runObservers[a.ID]; observe != nil && observeRun(rec) {
-		original, err := json.Marshal(rec)
-		if err == nil {
-			rec, err = observe(s, ctx, rec)
-		}
-		out, encodeErr := json.Marshal(rec)
-		if err != nil || encodeErr != nil {
+		original := validatedOutput(a, rec)
+		if original == nil {
 			internal(w)
 			return
 		}
-		if !bytes.Equal(original, out) {
-			var wire any
-			if json.Unmarshal(out, &wire) != nil || !a.Output.Valid(wire) || s.runs.Save(rec) != nil {
-				internal(w)
-				return
-			}
+		observed, err := observe(s, ctx, rec)
+		if err != nil {
+			internal(w)
+			return
 		}
+		out := validatedOutput(a, observed)
+		if out == nil || !bytes.Equal(original, out) && s.runs.Save(observed) != nil {
+			internal(w)
+			return
+		}
+		reply(w, 200, out)
+		return
 	}
 	actionReply(w, a, rec)
 }

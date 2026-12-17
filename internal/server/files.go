@@ -141,8 +141,8 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 
 // Credentials are ephemeral: never serialized to disk, logs or run evidence.
 type credential struct {
-	owner, action, target, secret string
-	expires                       time.Time
+	owner, action, target, kind, secret string
+	expires                             time.Time
 }
 type vaultEntry struct {
 	credential
@@ -189,52 +189,43 @@ func (v *vault) clear() {
 	}
 }
 
+func (c credential) matches(owner, action, target string, now time.Time) bool {
+	return c.owner == owner && c.action == action && c.target == target &&
+		c.kind == catalog.CredentialKindFor(action) && now.Before(c.expires)
+}
+
 func (v *vault) take(ref, owner, action, target string, now time.Time) (string, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	c, ok := v.items[ref]
-	if !ok || owner != c.owner || action != c.action || target != c.target || !now.Before(c.expires) {
+	if !ok || !c.matches(owner, action, target, now) {
 		return "", false
 	}
 	v.removeLocked(ref)
 	return c.secret, true
 }
 func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Kind   string `json:"kind"`
-		Secret string `json:"secret"`
-		Value  string `json:"value"`
-		Action string `json:"action"`
-		Target string `json:"target"`
-	}
+	var in M
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Value != "" {
-		if in.Secret != "" {
-			invalid(w)
-			return
-		}
-		in.Secret = in.Value
-	}
-	if in.Secret == "" {
+	if !catalog.CredentialInput.Valid(in) {
 		invalid(w)
 		return
 	}
-	// The kind documents what the caller is storing so the server and the
-	// consuming action can validate it before use. Empty keeps the historical
-	// behaviour for one release.
-	switch in.Kind {
-	case "", "text", "password", "license_key", "json":
-	default:
-		invalid(w)
+	action, target := in["action"].(string), in["target"].(string)
+	if !scope(w, r, action, target) {
 		return
 	}
-	if !scope(w, r, in.Action, in.Target) {
-		return
+	secret, ok := in["secret"].(string)
+	if !ok {
+		secret = in["value"].(string)
 	}
-	sub := auth.From(r.Context())
+	kind, _ := in["kind"].(string)
+	if kind == "" {
+		kind = catalog.CredentialKindFor(action)
+	}
 	now := s.Now()
-	ref := s.vault.put(credential{sub.ID, in.Action, in.Target, in.Secret, now.Add(5 * time.Minute)}, now)
+	ref := s.vault.put(credential{owner: auth.From(r.Context()).ID, action: action, target: target, kind: kind, secret: secret, expires: now.Add(5 * time.Minute)}, now)
 	reply(w, 200, M{"ref": ref})
 }

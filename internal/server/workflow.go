@@ -203,14 +203,22 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 }
 
 // Fail closed if an adapter or persisted receipt no longer matches its contract.
-func actionReply(w http.ResponseWriter, a catalog.Action, value any) {
-	b, e := json.Marshal(value)
+func validatedOutput(a catalog.Action, value any) json.RawMessage {
+	b, err := json.Marshal(value)
 	var v any
-	if e != nil || json.Unmarshal(b, &v) != nil || !a.Output.Valid(v) {
+	if err != nil || json.Unmarshal(b, &v) != nil || !a.Output.Valid(v) {
+		return nil
+	}
+	return b
+}
+
+func actionReply(w http.ResponseWriter, a catalog.Action, value any) {
+	b := validatedOutput(a, value)
+	if b == nil {
 		internal(w)
 		return
 	}
-	reply(w, 200, json.RawMessage(b))
+	reply(w, 200, b)
 }
 
 func (s *Server) createPlan(w http.ResponseWriter, ctx context.Context, op operation) {

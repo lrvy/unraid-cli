@@ -2,9 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
+	"os"
 	"reflect"
 	"testing"
+
+	"github.com/lrvy/unraid-cli/internal/runs"
 )
 
 type diskAdminCase struct {
@@ -224,7 +229,67 @@ func TestDiskSettingsPoolAuthorization(t *testing.T) {
 	check(t, f.req("POST", applyPath, f.admin, "stale-pool-settings", M{"plan": plan, "input": in}), 409)
 	plan = f.domainPlan(action, in)
 	run := f.domainApply(action, in, plan, "disk-settings-pool")
-	if run["status"] != "succeeded" || len(run["results"].([]any)) != 3 || f.model.Calls[action] != 1 || f.model.Tasks[action+":disk:serial-2"] == "" || f.model.Tasks[action+":disk:serial-1"] != "" {
-		t.Fatal("pool settings dispatched to wrong disk or multiple times", run)
+	if !reflect.DeepEqual(run["dependencies"], []any{"disk:serial-1", "pool:fast"}) {
+		t.Fatal("pool and sibling disk grants missing from receipt")
+	}
+	adminReceipt(t, run, "disk:serial-2", "succeeded")
+	if f.model.Calls[action] != 1 || f.model.Tasks[action+":disk:serial-2"] == "" || f.model.Tasks[action+":disk:serial-1"] != "" {
+		t.Fatal("pool settings dispatched to wrong disk or multiple times")
+	}
+	// Dependencies are not outcomes, but remain mandatory for both lookup routes.
+	for _, narrowed := range [][]string{{"disk:serial-1", "disk:serial-2"}, {"pool:fast", "disk:serial-2"}} {
+		f.state.Tokens[0].Targets = narrowed
+		f.save()
+		check(t, f.req("GET", "/runs/"+run["id"].(string), f.admin, "", nil), 403)
+		check(t, f.req("GET", "/runs/by-request/disk-settings-pool", f.admin, "", nil), 403)
+		check(t, f.req("POST", applyPath, f.admin, "disk-settings-pool", M{"input": in, "plan": plan}), 403)
+	}
+}
+
+func TestDiskSettingsPoolReceiptLimit(t *testing.T) {
+	const action = "storage.disk.settings.update"
+	const maxMembers = 256
+	f := setupDomains(t)
+	members := make([]any, maxMembers)
+	for i := range members {
+		id := fmt.Sprintf("serial-%03d", i)
+		members[i] = id
+		f.model.Versions["disk:"+id] = "v1"
+	}
+	f.model.Versions["pool:fast"] = "v1"
+	f.state.Tokens[0].Actions = []string{action}
+	f.save()
+	input := M{"target": members[64], "pool": "fast", "members": members, "compression": "on"}
+	pre, apply := paths(action)
+	bad := maps.Clone(input)
+	bad["members"] = append(members, "one-too-many")
+	check(t, f.req("POST", pre, f.admin, "", M{"input": bad, "action": action}), 422)
+	check(t, f.req("POST", apply, f.admin, "oversize", M{"input": bad}), 422)
+	if _, err := f.s.runs.Get(runs.ID("operator", "oversize")); !errors.Is(err, os.ErrNotExist) || len(f.model.Calls) != 0 {
+		t.Fatal("oversized pool reached admission")
+	}
+	plan := f.domainPlan(action, input)
+	saved, err := f.s.plans.Get(plan)
+	if err != nil || len(saved.Targets) != maxMembers+1 || len(saved.Versions) != maxMembers+1 {
+		t.Fatal("plan did not pin every dependency", err)
+	}
+	const key = "full-pool"
+	run := f.domainApply(action, input, plan, key)
+	adminReceipt(t, run, "disk:"+members[64].(string), "succeeded")
+	if len(run["dependencies"].([]any)) != maxMembers || !reflect.DeepEqual(f.domainApply(action, input, plan, key), run) || f.model.Calls[action] != 1 {
+		t.Fatal("full pool did not produce a replayable single-dispatch receipt")
+	}
+	// An abandoned write must not invent one outcome per grant either.
+	rec, err := f.s.runs.Get(run["id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Status, rec.Results = "pending", []runs.Result{}
+	if err := f.s.runs.Save(rec); err != nil {
+		t.Fatal(err)
+	}
+	got := check(t, f.req("GET", "/runs/by-request/"+key, f.admin, "", nil), 200)
+	if got["status"] != "unknown" || !reflect.DeepEqual(got["results"], []any{M{"target": rec.Targets[0], "status": "unknown"}}) || !reflect.DeepEqual(got["dependencies"], run["dependencies"]) {
+		t.Fatal("recovery reported dependencies as writes or lost grants")
 	}
 }

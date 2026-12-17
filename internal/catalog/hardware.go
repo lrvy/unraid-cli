@@ -45,7 +45,7 @@ func hardwareActions() []Action {
 	add("hardware.pci.vfio.update", "pci", props{"enabled": Bool, "members": array(pciAddress, 64)}, []string{"target", "enabled"}, "Saved boot binding and actual PCI driver on the same device after boot")
 	out = append(out, Action{ID: "hardware.sriov.update", Effect: "write", Target: "pci", Preflight: true,
 		Input: Schema{Type: "object", OneOf: []Schema{
-			Object(props{"target": pciAddress, "count": {Type: "integer", Maximum: 65535}}, "target", "count"),
+			Object(props{"target": pciAddress, "count": integerRange(0, 65535)}, "target", "count"),
 			Object(props{"target": pciAddress, "vfio": Bool, "mac": pattern(`^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$`)}, "target", "vfio"),
 		}}, Output: runSchema(hardwareEvidence("hardware.sriov.update")), Evidence: "Parent function count and addresses, or selected virtual-function driver and MAC, read from sysfs and the physical NIC after persistent settings are saved"})
 	add("hardware.drivers.rebuild", "host", props{}, nil, "Rebuilt native driver index read back from sysdrivers.json")

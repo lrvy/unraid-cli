@@ -311,7 +311,14 @@ func (s *Server) discovery(w http.ResponseWriter, r *http.Request) {
 	case "/workflows":
 		out = M{"workflows": append([]string{}, workflows...)}
 	case "/openapi.json":
-		out = catalog.OpenAPI(actions, s.Version)
+		p := policy.Policy{State: sub.State}
+		var lookupActions []catalog.Action
+		for _, a := range catalog.Actions {
+			if a.Effect != "read" && p.Visible(sub.Token, a) {
+				lookupActions = append(lookupActions, a)
+			}
+		}
+		out = catalog.OpenAPIWithRuns(actions, lookupActions, s.Version)
 	default:
 		wf := r.PathValue("wf")
 		if work[wf] == nil {
@@ -346,7 +353,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !missingResults(rec) && (runObservers[rec.Action] == nil || !observeRun(rec)) {
-		reply(w, 200, rec)
+		actionReply(w, a, rec)
 		return
 	}
 	// A caller that lost its dispatch connection can inspect the current

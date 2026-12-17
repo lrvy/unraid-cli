@@ -1,35 +1,36 @@
 <?php
 declare(strict_types=1);
-// Catalogue sweep: every registered action must answer. Reads must return
-// data; writes, execs and external effects must produce a plan or refuse with
-// a structured error. Nothing is applied.
-//
-// Environment: SWEEP_CLI, SWEEP_SERVER, SWEEP_TOKEN_FILE, SWEEP_OPENAPI,
-// SWEEP_TARGETS (JSON: target_kind -> candidate array), SWEEP_OUT.
+// Smoke probe only. Try synthetic inputs on each offline action; never apply
+// a mutation. Even a valid read response or plan is not native readback.
 
 $cli = getenv('SWEEP_CLI') ?: '/usr/local/sbin/unraid-cli';
-$server = getenv('SWEEP_SERVER') ?: 'https://127.0.0.1:9443';
+$server = getenv('SWEEP_SERVER') ?: 'https://127.0.0.1:19443';
 $tokenFile = getenv('SWEEP_TOKEN_FILE') ?: '';
 $oaPath = getenv('SWEEP_OPENAPI') ?: '/root/oa-full.json';
 $outPath = getenv('SWEEP_OUT') ?: '/root/sweep-report.json';
-$hints = json_decode(getenv('SWEEP_TARGETS') ?: '{}', true);
-if (!is_array($hints)) {
-    fwrite(STDERR, "SWEEP_TARGETS is not JSON\n");
-    exit(2);
+$timeout = filter_var(getenv('SWEEP_TIMEOUT') ?: '60', FILTER_VALIDATE_INT, [
+    'options' => ['min_range' => 1, 'max_range' => 300],
+]);
+if ($timeout === false) {
+    throw new RuntimeException('SWEEP_TIMEOUT must be 1..300 seconds per probe');
 }
+$hints = json_decode(getenv('SWEEP_TARGETS') ?: '{}', true, 512, JSON_THROW_ON_ERROR);
 $oa = json_decode(file_get_contents($oaPath), true, 512, JSON_THROW_ON_ERROR);
 
 $actions = [];
 foreach ($oa['paths'] as $path => $ops) {
-    foreach ($ops as $method => $op) {
-        $xa = $op['x-action'] ?? null;
-        if (!is_array($xa) || empty($xa['id'])) {
-            continue;
-        }
-        $xa['method'] = strtoupper($method);
-        $xa['path'] = $path;
-        $actions[$xa['id']] = $xa;
+    if (!str_contains($path, '/actions/')) {
+        continue;
     }
+    $a = $ops['post']['x-action'] ?? [];
+    $id = $a['id'] ?? '';
+    if ($id === '' || isset($actions[$id]) || !in_array($a['effect'] ?? '', ['read', 'write', 'exec', 'external'], true)) {
+        throw new RuntimeException("Invalid or duplicate action: $path");
+    }
+    $actions[$id] = $a;
+}
+if (!$actions) {
+    throw new RuntimeException('Empty offline action set');
 }
 ksort($actions);
 
@@ -58,103 +59,79 @@ function default_for(string $name, array $spec): mixed
     return 'clisweep';
 }
 
-function run_cli(string $cli, string $server, string $tokenFile, array $argv): array
+function classify(int $rc, string $out, string $effect): string
 {
-    $cmd = sprintf(
-        'SSL_CERT_FILE=%s %s --json --server %s --token-file %s %s 2>&1',
-        escapeshellarg(getenv('SSL_CERT_FILE') ?: ''),
-        escapeshellarg($cli),
-        escapeshellarg($server),
-        escapeshellarg($tokenFile),
-        implode(' ', array_map('escapeshellarg', $argv))
-    );
-    $out = [];
-    $rc = 0;
-    exec($cmd, $out, $rc);
-    return [$rc, implode("\n", $out)];
-}
-
-function classify(int $rc, string $out): array
-{
-    $flat = trim($out);
-    if ($rc === 0 && preg_match('/\{"?(id|values|action|items|md_state)/', preg_replace('/\s+/', '', $flat))) {
-        return ['ok', ''];
-    }
-    if (str_contains($flat, 'input does not match action schema')) {
-        return ['refused-input', 'schema or target'];
-    }
-    if (preg_match('/agent returned HTTP (\d{3})/', $flat, $m)) {
-        $code = (int) $m[1];
-        if ($code >= 500) {
-            return ['http-' . $code, $flat];
-        }
-        return ['refused-' . $code, $flat];
-    }
-    if (str_contains($flat, 'unknown or unauthorized action')) {
-        return ['hidden', $flat];
+    if ($rc === 124 || $rc === 137) { // timeout(1), including its SIGKILL fallback
+        return 'timeout';
     }
     if ($rc === 0) {
-        return ['ok', ''];
+        if (!is_object(json_decode($out))) {
+            return 'error';
+        }
+        return $effect === 'read' ? 'read-response' : 'plan-response';
     }
-    return ['error', $flat];
+    // Inspect HTTP status before matching diagnostic text: a 502 with a
+    // schema or authorization message is still a server error.
+    if (preg_match('/agent returned HTTP (\d{3})\b/', $out, $m)) {
+        $code = (int) $m[1];
+        if ($code === 408 || $code === 504) {
+            return 'timeout';
+        }
+        return $code >= 400 && $code < 500 ? 'refused-' . $code : 'http-' . $code;
+    }
+    if (preg_match('/timed?\s*out|deadline exceeded/i', $out)) {
+        return 'timeout';
+    }
+    if ($rc === 2 && str_contains($out, 'input does not match action schema')) {
+        return 'refused-input';
+    }
+    if ($rc === 2 && str_contains($out, 'unknown or unauthorized action')) {
+        return 'hidden';
+    }
+    return 'error';
 }
 
 $results = [];
 $summary = [];
+$bad = [];
 foreach ($actions as $id => $a) {
-    $effect = $a['effect'] ?? 'read';
-    $kind = $a['target_kind'] ?? 'host';
+    $effect = $a['effect'];
+    $kind = $a['target_kind'];
     $props = $a['input_schema']['properties'] ?? [];
-    $required = $a['input_schema']['required'] ?? [];
-    $candidates = $hints[$kind] ?? ['host'];
-    if (!is_array($candidates) || $candidates === []) {
-        $candidates = ['host'];
+    $input = [];
+    foreach ($a['input_schema']['required'] ?? [] as $field) {
+        $input[$field] = default_for($field, $props[$field] ?? []);
     }
-    $tries = array_key_exists('target', $props) ? $candidates : [null];
-    $chosen = null;
-    foreach ($tries as $target) {
-        $input = [];
-        foreach ($required as $field) {
-            if ($field === 'target') {
-                $input['target'] = $target ?? 'host';
-                continue;
-            }
-            $input[$field] = default_for($field, $props[$field] ?? []);
-        }
-        if ($target !== null && !isset($input['target'])) {
-            $input['target'] = $target;
-        }
-        $enc = json_encode((object) $input, JSON_UNESCAPED_SLASHES);
-        $argv = ($effect === 'read')
-            ? ['call', $id, '--input', $enc]
-            : ['plan', $id, '--input', $enc];
-        [$rc, $out] = run_cli($cli, $server, $tokenFile, $argv);
-        [$status, $detail] = classify($rc, $out);
-        $chosen = ['target' => $target, 'status' => $status, 'detail' => mb_substr($detail, 0, 220)];
-        $isTargetProblem = $status === 'refused-input' && str_contains($detail, 'invalid storage targets');
-        if (!in_array($status, ['refused-input', 'refused-422'], true) || !$isTargetProblem) {
-            break;
-        }
+    if (array_key_exists('target', $props)) {
+        $input['target'] = $hints[$kind][0] ?? 'host';
     }
-    $results[$id] = ['effect' => $effect, 'kind' => $kind, 'result' => $chosen];
-    $key = $effect . ':' . $chosen['status'];
+    $args = ['timeout', '-k', '2', (string) $timeout, $cli, '--json', '--server', $server,
+        '--token-file', $tokenFile, $effect === 'read' ? 'call' : 'plan', $id, '--input',
+        json_encode((object) $input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)];
+    $lines = [];
+    exec(implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $lines, $rc);
+    $status = classify($rc, implode("\n", $lines), $effect);
+    // Do not persist arbitrary backend bodies, the token or even a successful read's data.
+    $results[$id] = ['effect' => $effect, 'kind' => $kind, 'result' => ['status' => $status]];
+    $key = $effect . ':' . $status;
     $summary[$key] = ($summary[$key] ?? 0) + 1;
+    if ($status === 'timeout' || $status === 'error' || str_starts_with($status, 'http-')) {
+        $bad[$id] = $status;
+    }
 }
-
-$report = ['generated' => date('c'), 'actions' => count($results), 'summary' => $summary, 'results' => $results];
-file_put_contents($outPath, json_encode($report, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
-
 ksort($summary);
-echo "SWEEP actions=" . count($results) . "\n";
+$report = ['kind' => 'smoke', 'generated' => date('c'), 'actions' => count($results), 'summary' => $summary, 'results' => $results];
+if (file_put_contents($outPath, json_encode($report, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT) . "\n") === false) {
+    throw new RuntimeException('Could not save smoke report');
+}
+echo 'SMOKE actions=' . count($results) . "\n";
 foreach ($summary as $k => $v) {
     echo "  $k = $v\n";
 }
-$bad = array_filter($results, fn ($r) => in_array($r['result']['status'], ['http-500', 'error'], true));
 if ($bad) {
-    echo "ERRORS:\n";
-    foreach ($bad as $id => $r) {
-        echo "  $id [{$r['result']['status']}] target=" . var_export($r['result']['target'], true) . ' :: ' . $r['result']['detail'] . "\n";
+    foreach ($bad as $id => $status) {
+        fwrite(STDERR, "  $id: $status\n");
     }
     exit(1);
 }
-echo "SWEEP_OK\n";
+echo "SMOKE_OK (no workflow readback claimed)\n";

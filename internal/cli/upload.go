@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"unicode/utf8"
+
+	"github.com/lrvy/unraid-cli/internal/catalog"
 )
 
 // File contents never appear in argv, errors or ordinary command output.
@@ -21,6 +23,10 @@ func (c client) putFile(args []string, credential bool) ([]byte, error) {
 	path := flags.String("file", "", "local source file")
 	action := flags.String("action", "", "action ID")
 	target := flags.String("target", "", "authorized target key")
+	var kind string
+	if credential {
+		flags.StringVar(&kind, "kind", "", "credential kind: text, password, license_key or json")
+	}
 	if flags.Parse(args[2:]) != nil || flags.NArg() != 0 || *path == "" || *action == "" || *target == "" {
 		return nil, usage(syntax)
 	}
@@ -49,7 +55,14 @@ func (c client) putFile(args []string, credential bool) ([]byte, error) {
 		if len(secret) == 0 {
 			return nil, usage("expected a nonempty UTF-8 credential of at most 64 KiB")
 		}
-		return c.do("POST", "/credentials", map[string]string{"secret": string(secret), "action": *action, "target": *target}, "")
+		in := map[string]any{"secret": string(secret), "action": *action, "target": *target}
+		if kind != "" {
+			in["kind"] = kind
+		}
+		if !catalog.CredentialInput.Valid(in) {
+			return nil, usage("invalid credential fields")
+		}
+		return c.do("POST", "/credentials", in, "")
 	}
 	headers := make(http.Header)
 	headers.Set("Content-Type", "application/octet-stream")

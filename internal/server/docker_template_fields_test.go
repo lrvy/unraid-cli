@@ -31,6 +31,9 @@ func TestDockerGatewayTypedTemplate(t *testing.T) {
 	h.deny(action, M{"target": "sibling", "config": []any{field}})
 	check(t, h.req("POST", plan, h.admin, "", M{"action": verb, "input": M{"target": name, "memory": "16m"}}), 502)
 	check(t, h.req("POST", plan, h.admin, "", M{"action": verb, "input": M{"target": name, "repository": "image:tag", "network": "none", "config": []any{M{"type": "label", "target": "role", "credential_ref": ref}}}}), 422)
+	field["credential_ref"] = check(t, h.req("POST", "/credentials", h.admin, "", M{"action": action, "target": target, "kind": "license_key", "value": marker}), 200)["ref"]
+	check(t, h.req("POST", plan, h.admin, "", M{"action": verb, "input": in}), 502)
+	field["credential_ref"] = ref
 	p := h.req("POST", plan, h.admin, "", M{"action": verb, "input": in})
 	check(t, p, 200)
 	if bytes.Contains(p.Body.Bytes(), []byte(marker)) || bytes.Contains(p.Body.Bytes(), []byte(ref)) {

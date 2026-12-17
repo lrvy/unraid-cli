@@ -15,15 +15,15 @@ var bindingDevice = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$")
 
 func addNetworkInterfaceWrites(write func(string, string, map[string]Schema, []string, string)) {
 	address := pattern("^[0-9a-f:.]+/[0-9]{1,3}$")
-	write("network.interface.update", "interface", map[string]Schema{"address": address, "mtu": {Type: "integer", Minimum: 68, Maximum: 9198}, "confirm": Bool}, []string{"confirm"}, "Selected Ethernet interface address or MTU in network.cfg, emhttp and the kernel. A changed configuration has a console recovery script in the receipt.")
-	vlan := Schema{Type: "integer", Minimum: 1, Maximum: 4094}
+	write("network.interface.update", "interface", map[string]Schema{"address": address, "mtu": integerRange(68, 9198), "confirm": Bool}, []string{"confirm"}, "Selected Ethernet interface address or MTU in network.cfg, emhttp and the kernel. A changed configuration has a console recovery script in the receipt.")
+	vlan := integerRange(1, 4094)
 	write("network.vlan.add", "interface", map[string]Schema{"vlan_id": vlan, "address": address}, []string{"vlan_id"}, "New tagged VLAN on the selected parent, read back from saved settings, emhttp and kernel link state.")
 	write("network.vlan.remove", "interface", map[string]Schema{"vlan_id": vlan, "confirm": Bool}, []string{"vlan_id", "confirm"}, "Absence of the selected unused VLAN from saved settings, emhttp and the kernel.")
 	member := pattern(secondaryNIC.String())
-	members := Schema{Type: "array", Items: &member, MaxItems: 128}
-	write("network.bond.update", "interface", map[string]Schema{"previous_members": members, "members": members, "mode": {Type: "integer", Maximum: 6}}, []string{"previous_members", "members", "mode"}, "Exact membership and mode of a secondary bond in network.cfg, emhttp and the kernel. An empty membership disables the bond.")
+	members := Schema{Type: "array", Items: &member, MaxItems: new(128)}
+	write("network.bond.update", "interface", map[string]Schema{"previous_members": members, "members": members, "mode": integerRange(0, 6)}, []string{"previous_members", "members", "mode"}, "Exact membership and mode of a secondary bond in network.cfg, emhttp and the kernel. An empty membership disables the bond.")
 	write("network.bridge.update", "interface", map[string]Schema{"previous_members": members, "members": members}, []string{"previous_members", "members"}, "Exact membership of a secondary bridge in network.cfg, emhttp and kernel link state. An empty membership disables the bridge.")
-	selectors := Schema{Type: "array", Items: &Str, MaxItems: 128}
+	selectors := Schema{Type: "array", Items: &Str, MaxItems: new(128)}
 	write("network.network_extra.update", "host", map[string]Schema{"include": selectors, "exclude": selectors}, []string{"include", "exclude"}, "Saved interface and address selection, WebUI bind list, nginx listeners and running services' generated bindings.")
 }
 

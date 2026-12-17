@@ -60,6 +60,15 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request, plan string, op
 	}
 	defer release()
 	rec := runs.Run{ID: id, RequestID: key, Owner: op.sub.ID, Action: op.a.ID, Targets: op.targets, InputHash: op.hash, Status: "pending", Results: []runs.Result{}}
+	if op.a.ID == "storage.disk.settings.update" {
+		target := "disk:" + op.input["target"].(string)
+		rec.Targets = []string{target}
+		for _, grant := range op.targets {
+			if grant != target {
+				rec.Dependencies = append(rec.Dependencies, grant)
+			}
+		}
+	}
 	if isQueuedMkdir(op) {
 		job, _ := op.input["job"].(string)
 		rec = mkdirRunResults(rec, "pending", adapters.Reference{Values: map[string]string{"original_job": job}})
@@ -74,6 +83,12 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request, plan string, op
 	}
 	if op.a.ID == "system.notifications.send" {
 		rec.Results = []runs.Result{notificationIntent(op.sub.State.NotificationReceiptURL)}
+	}
+	// Check expanded membership and dependency bounds before binding the key or
+	// starting native work. A wildcard expansion need not fit an explicit selector.
+	if validatedOutput(op.a, rec) == nil {
+		internal(w)
+		return
 	}
 	if failure := s.admitMutation(r, op, &rec, slices.Concat(rec.Members, rec.NetworkProviders)); failure != nil {
 		failure.reply(w)

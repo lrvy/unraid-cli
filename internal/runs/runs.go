@@ -16,12 +16,14 @@ type Result struct {
 	NotStarted bool `json:"not_started,omitzero"`
 }
 type Run struct {
-	ID            string   `json:"id"`
-	RequestID     string   `json:"request_id"`
-	Owner         string   `json:"owner"`
-	Action        string   `json:"action"`
-	InputHash     string   `json:"input_hash"`
-	Targets       []string `json:"targets"`
+	ID        string   `json:"id"`
+	RequestID string   `json:"request_id"`
+	Owner     string   `json:"owner"`
+	Action    string   `json:"action"`
+	InputHash string   `json:"input_hash"`
+	Targets   []string `json:"targets"`
+	// Dependencies are grant keys, not dispatched targets or outcome rows.
+	Dependencies  []string `json:"dependencies,omitempty"`
 	PolicyVersion uint64   `json:"policy_version,omitzero"`
 	// Members expands a selector in dispatch order. An empty expansion is
 	// distinct from a legacy receipt with no recorded expansion.

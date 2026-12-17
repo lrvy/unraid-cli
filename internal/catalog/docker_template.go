@@ -31,7 +31,7 @@ func dockerTemplateSaveFields() map[string]Schema {
 		"memory": pattern("^([0-9]+[bBkKmMgG]?)?$"), "webui": Str, "icon": Str,
 		"extra_params": pattern(templateExtraParam.String()),
 		"post_args":    Str,
-		"config":       {Type: "array", Items: &entry, MinItems: 1, MaxItems: 128},
+		"config":       {Type: "array", Items: &entry, MinItems: new(1), MaxItems: new(128)},
 	}
 }
 

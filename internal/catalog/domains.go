@@ -276,8 +276,8 @@ func domainActions() []Action {
 	for _, op := range []string{"pause", "resume", "force_stop"} {
 		write("vm.lifecycle."+op, "vm", nil, nil, "Read back domain state by UUID")
 	}
-	write("vm.memory.update", "vm", props{"memory_mib": {Type: "integer", Minimum: 1, Maximum: 1 << 30}}, []string{"memory_mib"}, "Inactive libvirt definition with verified maximum memory in KiB")
-	write("vm.vcpu.update", "vm", props{"vcpus": {Type: "integer", Minimum: 1, Maximum: 4096}}, []string{"vcpus"}, "Inactive libvirt definition with verified maximum vCPU count")
+	write("vm.memory.update", "vm", props{"memory_mib": integerRange(1, 1<<30)}, []string{"memory_mib"}, "Inactive libvirt definition with verified maximum memory in KiB")
+	write("vm.vcpu.update", "vm", props{"vcpus": integerRange(1, 4096)}, []string{"vcpus"}, "Inactive libvirt definition with verified maximum vCPU count")
 	actions = append(actions, vmManagementActions()...)
 	read("vm.usage.get", "vm", Object(props{
 		"cpu": Object(props{
@@ -314,9 +314,9 @@ func domainActions() []Action {
 	write("network.settings.update", "host", props{"hostname": pattern(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)}, []string{"hostname"}, "Saved hostname config digest")
 	read("identity.registration.status", "host", Object(props{"state": pattern(RegistrationStatePattern)}, "state"), "Allowlisted Unraid registration state from the running emhttp registry")
 	write("identity.registration.install_key", "host", props{"credential_ref": uuid}, []string{"credential_ref"}, "First registration or identical installed key, verified against the selected file and local registration state")
-	roles := Schema{Type: "array", Items: &apiKeyRole, MaxItems: 4}
+	roles := Schema{Type: "array", Items: &apiKeyRole, MaxItems: new(4)}
 	permission := Object(props{"resource": apiKeyResource, "actions": array(apiKeyPermission, 8)}, "resource", "actions")
-	permissions := Schema{Type: "array", Items: &permission, MaxItems: 32}
+	permissions := Schema{Type: "array", Items: &permission, MaxItems: new(32)}
 	keyMeta := Object(props{"id": uuid, "name": Str, "roles": roles, "permissions": permissions}, "id", "name", "roles", "permissions")
 	read("identity.apikeys.list", "apikey", items(keyMeta), "Official key metadata without key values")
 	for _, kind := range []string{"create", "update"} {
@@ -324,7 +324,7 @@ func domainActions() []Action {
 		if kind == "create" {
 			target = "apikey_name"
 		}
-		write("identity.apikeys."+kind, target, props{"roles": {Type: "array", Items: &delegatedKeyRole, MaxItems: 2}, "permissions": permissions}, []string{"roles", "permissions"}, "Official key metadata read back with exact requested grants")
+		write("identity.apikeys."+kind, target, props{"roles": {Type: "array", Items: &delegatedKeyRole, MaxItems: new(2)}, "permissions": permissions}, []string{"roles", "permissions"}, "Official key metadata read back with exact requested grants")
 	}
 	write("identity.apikeys.delete", "apikey", props{"confirm": Bool}, []string{"confirm"}, "Official key ID confirmed absent")
 	write("identity.onboarding.complete", "host", nil, nil, "Onboarding state and current OS version verified against persistent tracker")
@@ -516,9 +516,6 @@ func (a Action) domainTargets(m M) ([]string, error) {
 	if a.ID == IgnoredReleaseClear {
 		return ignoredReleaseClearTargets(m)
 	}
-	if v, ok := m["compression"].(float64); a.ID == "storage.flash.backup.create" && ok && v < 0 {
-		return nil, errors.New("invalid compression level")
-	}
 	if StorageTopologyAction(a.ID) {
 		return a.topologyTargets(m)
 	}
@@ -643,10 +640,6 @@ func (a Action) domainTargets(m M) ([]string, error) {
 			}
 			slices.Sort(keys)
 			return keys, nil
-		}
-	case "hardware.sriov.update":
-		if count, ok := m["count"].(float64); ok && count < 0 {
-			return nil, bad
 		}
 	case "hardware.ups.config.update":
 		if len(m) == 0 || (len(m) == 1 && m["target"] != nil) {

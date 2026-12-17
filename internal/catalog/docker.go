@@ -44,26 +44,26 @@ func dockerManagementActions() []Action {
 	add("docker.image.list", "read", "image", props{"target": dockerImageID}, nil, Object(props{"items": {Type: "array", Items: &image}}, "items"), "Engine image IDs, tags and repository digests", "docker_socket")
 	add("docker.image.remove", "write", "image", props{"target": dockerImageID}, []string{"target"}, Schema{}, "Non-forced image deletion and Engine 404 for the same digest", "docker_socket")
 	add("docker.image.pull", "exec", "image", props{"target": dockerImageRef}, []string{"target"}, Schema{}, "Pull stream completed and immutable image inspected by exact reference", "docker_socket")
-	add("docker.autostart.update", "write", "container", props{"target": pattern("^[0-9a-f]{64}$"), "enabled": Bool, "wait_seconds": {Type: "integer", Maximum: 86400}}, []string{"target", "enabled"}, Schema{}, "Read back unraid-autostart entry, delay and Engine container identity", "docker_socket")
+	add("docker.autostart.update", "write", "container", props{"target": pattern("^[0-9a-f]{64}$"), "enabled": Bool, "wait_seconds": integerRange(0, 86400)}, []string{"target", "enabled"}, Schema{}, "Read back unraid-autostart entry, delay and Engine container identity", "docker_socket")
 	add("docker.template.catalog.list", "read", "template-source", props{"target": pattern(`^[A-Za-z0-9_][A-Za-z0-9 _./-]{0,245}\.xml$`)}, nil, Object(props{"items": texts}, "items"), "Relative XML paths in the DockerMan downloaded repository tree", "/boot/config/plugins")
 	add("docker.template.list", "read", "template", props{"target": dockerName}, nil, Object(props{"items": texts}, "items"), "DockerMan user-template names", "/boot/config/plugins")
 	add("docker.template.save", "write", "template", dockerTemplateSaveFields(), []string{"target"}, Schema{}, "Digest of the saved typed user template", "/boot/config/plugins")
 	add("docker.template.delete", "write", "template", props{"target": dockerName}, []string{"target"}, Schema{}, "Removed user template with no matching container and verified file absence", "/boot/config/plugins", "docker_socket")
 	add("docker.container.create", "write", "template", props{"target": dockerName, "start": Bool}, []string{"target"}, Schema{}, "Read back created container name, full ID, image, ownership and requested state", "docker_socket", "/boot/config/plugins")
 	add("docker.container.update", "write", "container", props{"target": containerID}, []string{"target"}, Schema{}, "Verified replacement ID and image; retained the original until state readback", "docker_socket", "/boot/config/plugins")
-	add("docker.container.update_image", "exec", "container", props{"target": containerID, "networks": {Type: "array", Items: &dockerName, MaxItems: maxExplicitTargets - 1}}, []string{"target"}, Schema{}, "Verified replacement ID, image and retained network attachments", "docker_socket", "/boot/config/plugins")
+	add("docker.container.update_image", "exec", "container", props{"target": containerID, "networks": {Type: "array", Items: &dockerName, MaxItems: new(maxExplicitTargets - 1)}}, []string{"target"}, Schema{}, "Verified replacement ID, image and retained network attachments", "docker_socket", "/boot/config/plugins")
 	serviceFields := props{
 		"target":                pattern("^host$"),
 		"enabled":               Bool,
-		"stop_timeout":          {Type: "integer", Minimum: 1, Maximum: 9999},
-		"pid_limit":             {Type: "integer", Minimum: 1, Maximum: 9999999},
+		"stop_timeout":          integerRange(1, 9999),
+		"pid_limit":             integerRange(1, 9999999),
 		"log_rotation":          Bool,
 		"log_size":              pattern("^(10m|20m|50m|100m|500m|1g)$"),
-		"log_files":             {Type: "integer", Minimum: 1, Maximum: 3},
+		"log_files":             integerRange(1, 3),
 		"preserve_networks":     Bool,
 		"data_root_mode":        pattern("^(btrfs|xfs|folder)$"),
 		"data_root_path":        Str,
-		"image_size_gb":         {Type: "integer", Minimum: 1, Maximum: 65536},
+		"image_size_gb":         integerRange(1, 65536),
 		"storage_driver":        pattern("^(overlay2|native)$"),
 		"appdata_path":          Str,
 		"custom_network_driver": pattern("^(ipvlan|macvlan)$"),

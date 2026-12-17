@@ -10,11 +10,14 @@ import (
 const FSCheckStart = "storage.disk.filesystem.check.start"
 const FSCheckCancel = "storage.disk.filesystem.check.cancel"
 
+// One additional grant is needed for the pool; the selected disk is a member.
+const maxDiskSettingsMembers = min(256, maxExplicitTargets-1)
+
 func storageDiskAdminActions() []Action {
 	type p = map[string]Schema
 	host := targetSchema("host")
 	out := []Action{}
-	receipt := runSchema(Object(p{"ref": Str, "values": {Type: "object"}}, "ref"))
+	ref := Object(p{"ref": Str, "values": {Type: "object"}}, "ref")
 	add := func(action, kind string, in p, req []string, requires []string, evidence string) {
 		switch kind {
 		case "disk":
@@ -32,7 +35,11 @@ func storageDiskAdminActions() []Action {
 		if action == "storage.trim.run" || action == FSCheckStart || action == FSCheckCancel {
 			effect = "exec"
 		}
-		out = append(out, Action{ID: action, Effect: effect, Target: kind, Preflight: true, Input: Object(in, req...), Output: receipt, Requires: requires, Evidence: evidence})
+		outSchema := runSchema(ref)
+		if action == "storage.disk.settings.update" {
+			outSchema.Properties["dependencies"] = array(Str, maxDiskSettingsMembers)
+		}
+		out = append(out, Action{ID: action, Effect: effect, Target: kind, Preflight: true, Input: Object(in, req...), Output: outSchema, Requires: requires, Evidence: evidence})
 	}
 	checks := []string{"lsblk", "mdcmd", "/var/local/emhttp"}
 	add(FSCheckStart, "disk", p{"mode": pattern("^(check|repair|zero_log)$")}, nil, checks, "Bound maintenance-mode filesystem, checker identity, native exit code and check-log fingerprint")
@@ -62,13 +69,13 @@ func storageDiskAdminActions() []Action {
 		"fsWidth": pattern(`^([1-9][0-9]{0,4})?$`), "compression": pattern(`^(on|off)$`), "autotrim": pattern(`^(on|off)$`),
 		"shareEnabled": pattern(`^(yes|no)$`), "shareFloor": pattern(`^(0|[1-9][0-9]{0,15})$`),
 		"warning": pattern(`^(100|[1-9]?[0-9])?$`), "critical": pattern(`^(100|[1-9]?[0-9])?$`),
-		"pool": pattern(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`), "members": array(targetSchema("disk"), 256),
+		"pool": pattern(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`), "members": array(targetSchema("disk"), maxDiskSettingsMembers),
 	}
 	add("storage.disk.settings.update", "disk", diskSettings, nil, []string{"emcmd", "/var/local/emhttp"}, "Effective disk settings read back from the same slot, stable disk identity and any affected pool members")
 	add("storage.disk.settings.global.update", "host", global, nil, []string{"emcmd", "/boot/config"}, "Persistent disk settings and effective emhttp values")
 	add("storage.trim.run", "pool", p{}, nil, []string{"/var/local/emhttp", "findmnt", "lsblk"}, "Completed FITRIM byte count or ZFS device trim status for the same mounted SSD pool")
 	for _, id := range []string{"storage.trim.settings.update", "storage.parity.schedule.update"} {
-		in := p{"hour": {Type: "integer", Maximum: 23}, "minute": {Type: "integer", Maximum: 59}, "days": pattern(`^(\*|[0-6](,[0-6]){0,6})$`), "day_of_month": pattern(`^(\*|[1-9]|[12][0-9]|3[01]|28-31|W[1-4L])$`)}
+		in := p{"hour": integerRange(0, 23), "minute": integerRange(0, 59), "days": pattern(`^(\*|[0-6](,[0-6]){0,6})$`), "day_of_month": pattern(`^(\*|[1-9]|[12][0-9]|3[01]|28-31|W[1-4L])$`)}
 		if id == "storage.trim.settings.update" {
 			in["mode"] = pattern(`^(disabled|hourly|daily|weekly|monthly)$`)
 			in["interval_hours"] = Number
@@ -76,7 +83,7 @@ func storageDiskAdminActions() []Action {
 			in["mode"] = pattern(`^(disabled|daily|weekly|monthly|yearly|custom)$`)
 			in["months"] = pattern(`^(\*|([1-9]|1[0-2])(,([1-9]|1[0-2])){0,11})$`)
 			in["correct"] = Bool
-			in["duration_hours"] = Schema{Type: "integer", Minimum: 1, Maximum: 23}
+			in["duration_hours"] = integerRange(1, 23)
 			in["frequency_days"] = Number
 		}
 		scheduleProbe := "parity_schedule"

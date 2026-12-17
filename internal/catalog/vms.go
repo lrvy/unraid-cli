@@ -97,8 +97,8 @@ func ExtraVMAction(id string) bool {
 
 func vmManagementActions() []Action {
 	type props = map[string]Schema
-	memory := Schema{Type: "integer", Minimum: 1, Maximum: 1 << 30}
-	cpus := Schema{Type: "integer", Minimum: 1, Maximum: 4096}
+	memory := integerRange(1, 1<<30)
+	cpus := integerRange(1, 4096)
 	boot := array(pattern("^(hd|cdrom|network|fd)$"), 4)
 	out := Object(props{"values": {Type: "object"}}, "values")
 	evidence := runSchema(Object(props{"ref": Str, "values": {Type: "object"}}, "ref", "values"))
@@ -117,7 +117,7 @@ func vmManagementActions() []Action {
 		actions = append(actions, a)
 	}
 	add("vm.config.get", nil, nil, "Persistent and active resource values and generations for the selected UUID")
-	add("vm.logs.get", props{"tail": {Type: "integer", Minimum: 1, Maximum: 1000}}, nil, "Bounded tail of the selected domain's local QEMU log")
+	add("vm.logs.get", props{"tail": integerRange(1, 1000)}, nil, "Bounded tail of the selected domain's local QEMU log")
 	add("vm.create", props{"name": name, "memory_mib": memory, "vcpus": cpus, "hypervisor": pattern("^(kvm|qemu)$"), "cdrom": Bool, "graphics": pattern("^(vnc|spice|none)$")}, []string{"name", "memory_mib", "vcpus"}, "New UUID, shut-off state, and verified persistent CPU and memory settings")
 	add("vm.update", props{"memory_mib": memory, "vcpus": cpus}, []string{"memory_mib", "vcpus"}, "Stopped domain's memory and vCPU values updated together in the persistent XML")
 	add("vm.delete", props{"confirm": Bool}, []string{"confirm"}, "Stopped definition removed without deleting disks, followed by a successful inventory excluding the UUID")
@@ -134,12 +134,12 @@ func vmManagementActions() []Action {
 	add("vm.template.save", props{"name": templateName}, []string{"name"}, "Native VM Manager resource template and source definition generation")
 	add("vm.template.import", props{"template": Object(props{"os": pattern("^(linux|windows|freebsd)$"), "memory_mib": memory, "vcpus": cpus}, "os", "memory_mib", "vcpus")}, []string{"template"}, "Imported resource profile in the native savedtemplates.json registry")
 	add("vm.template.delete", props{"confirm": Bool}, []string{"confirm"}, "Requested template absent, remaining registry entries verified")
-	add("vm.settings.update", props{"service": pattern("^(enable|disable)$"), "disable_start": pattern("^(yes|no)$"), "shutdown_mode": pattern("^(shutdown|hibernate)$"), "shutdown_timeout": {Type: "integer", Minimum: 1, Maximum: 3600}, "usage": pattern("^(Y|N)$"), "usage_timer": {Type: "integer", Minimum: 1, Maximum: 3600}, "console": pattern("^(web|remote|both)$"), "rdp": pattern("^(yes|no)$")}, nil, "Persisted VM Manager fields and observed libvirtd process after emcmd apply")
+	add("vm.settings.update", props{"service": pattern("^(enable|disable)$"), "disable_start": pattern("^(yes|no)$"), "shutdown_mode": pattern("^(shutdown|hibernate)$"), "shutdown_timeout": integerRange(1, 3600), "usage": pattern("^(Y|N)$"), "usage_timer": integerRange(1, 3600), "console": pattern("^(web|remote|both)$"), "rdp": pattern("^(yes|no)$")}, nil, "Persisted VM Manager fields and observed libvirtd process after emcmd apply")
 	add("vm.console.open", props{"webui_host": webUIHost}, []string{"webui_host"}, "Graphical console handoff for the active UUID through the authenticated Unraid WebGUI")
 	add("vm.usb.hotplug", props{"port": pattern("^[0-9]{1,3}-[0-9]{1,3}(\\.[0-9]{1,3}){0,6}$"), "attach": Bool}, []string{"port", "attach"}, "Live domain USB source verified by USB topology, vendor/product and bus/device address")
 	add("vm.clone", props{"new_uuid": uuid, "name": name}, []string{"new_uuid", "name"}, "Offline clone with new UUID and independent verified disk copies")
 	drive := pattern("^vd[a-z]{1,2}$")
-	size := Schema{Type: "integer", Minimum: 1, Maximum: 16 << 20}
+	size := integerRange(1, 16<<20)
 	add("vm.disk.create", props{"drive": drive, "size_mib": size, "format": pattern("^(raw|qcow2)$")}, []string{"drive", "size_mib", "format"}, "New image and offline domain attachment with matching format, target, path and virtual capacity")
 	add("vm.disk.resize", props{"drive": drive, "size_mib": size}, []string{"drive", "size_mib"}, "Specified attached image grows to the requested virtual capacity")
 	add("vm.disk.detach", props{"drive": drive}, []string{"drive"}, "Drive removed from the inactive domain, with the image retained")

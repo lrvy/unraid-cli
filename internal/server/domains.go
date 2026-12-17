@@ -675,7 +675,7 @@ func (s *Server) change(ctx context.Context, op operation) (adapters.Reference, 
 		return s.Identity.Credential(ctx, id, secret, func(value string) adapters.Reference {
 			now := s.Now()
 			expires := now.Add(s.TTL)
-			ref := s.vault.put(credential{op.sub.ID, op.a.ID, op.targets[0], value, expires}, now)
+			ref := s.vault.put(credential{owner: op.sub.ID, action: op.a.ID, target: op.targets[0], kind: catalog.CredentialKindFor(op.a.ID), secret: value, expires: expires}, now)
 			return adapters.Reference{Ref: ref, ExpiresAt: &expires}
 		})
 	case catalog.OSPrepare:
@@ -803,7 +803,7 @@ func (s *Server) executeDomain(w http.ResponseWriter, ctx context.Context, op op
 	} else if errors.Is(e, adapters.ErrNotApplied) {
 		status = "failed"
 	}
-	for _, key := range op.targets {
+	for _, key := range rec.DispatchTargets() {
 		rec.Results = append(rec.Results, runs.Result{Target: key, Status: status, Evidence: evidence})
 	}
 	rec.Status = status

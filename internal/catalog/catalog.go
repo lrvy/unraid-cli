@@ -3,10 +3,12 @@ package catalog
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 type Schema struct {
@@ -15,11 +17,13 @@ type Schema struct {
 	Required   []string          `json:"required,omitempty"`
 	Items      *Schema           `json:"items,omitempty"`
 	Enum       []string          `json:"enum,omitempty"`
+	MinLength  *int              `json:"minLength,omitempty"`
+	WriteOnly  bool              `json:"writeOnly,omitempty"`
 	Pattern    string            `json:"pattern,omitempty"`
-	Minimum    int               `json:"minimum,omitempty"`
-	Maximum    int               `json:"maximum,omitempty"`
-	MinItems   int               `json:"minItems,omitempty"`
-	MaxItems   int               `json:"maxItems,omitempty"`
+	Minimum    *int              `json:"minimum,omitempty"`
+	Maximum    *int              `json:"maximum,omitempty"`
+	MinItems   *int              `json:"minItems,omitempty"`
+	MaxItems   *int              `json:"maxItems,omitempty"`
 	Additional *bool             `json:"additionalProperties,omitempty"`
 	OneOf      []Schema          `json:"oneOf,omitempty"`
 }
@@ -34,63 +38,86 @@ var Number = Schema{Type: "integer"}
 var Float = Schema{Type: "number"}
 var Bool = Schema{Type: "boolean"}
 
-func array(s Schema, max int) Schema {
-	return Schema{Type: "array", Items: &s, MinItems: 1, MaxItems: max}
+func integerRange(min, max int) Schema {
+	return Schema{Type: "integer", Minimum: &min, Maximum: &max}
 }
+
+func array(s Schema, max int) Schema {
+	return Schema{Type: "array", Items: &s, MinItems: new(1), MaxItems: &max}
+}
+
+// Valid checks a JSON-decoded value against all applicable keywords.
 func (s Schema) Valid(v any) bool {
-	switch s.Type {
-	case "object":
-		m, ok := v.(map[string]any)
-		if !ok {
+	if len(s.Enum) != 0 {
+		x, ok := v.(string)
+		if !ok || !slices.Contains(s.Enum, x) {
+			return false
+		}
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		if s.Type != "" && s.Type != "object" {
 			return false
 		}
 		for _, k := range s.Required {
-			if _, ok := m[k]; !ok {
+			if _, ok := x[k]; !ok {
 				return false
 			}
 		}
-		for k, val := range m {
-			p, ok := s.Properties[k]
-			if !ok {
-				if s.Additional != nil && !*s.Additional {
+		for k, val := range x {
+			if p, ok := s.Properties[k]; ok {
+				if !p.Valid(val) {
 					return false
 				}
-				continue
-			}
-			if !p.Valid(val) {
+			} else if s.Additional != nil && !*s.Additional {
 				return false
 			}
 		}
-	case "string":
-		x, ok := v.(string)
-		if !ok {
+	case string:
+		if s.Type != "" && s.Type != "string" || s.MinLength != nil && utf8.RuneCountInString(x) < *s.MinLength {
 			return false
 		}
 		if s.Pattern != "" {
-			ok, _ = regexp.MatchString(s.Pattern, x)
-			return ok
-		}
-	case "number":
-		_, ok := v.(float64)
-		return ok
-	case "integer":
-		x, ok := v.(float64)
-		return ok && math.Trunc(x) == x && (s.Minimum == 0 || x >= float64(s.Minimum)) && (s.Maximum == 0 || x <= float64(s.Maximum))
-	case "array":
-		a, ok := v.([]any)
-		if !ok || len(a) < s.MinItems || s.MaxItems != 0 && len(a) > s.MaxItems {
-			return false
-		}
-		for _, x := range a {
-			if !s.Items.Valid(x) {
+			if ok, _ := regexp.MatchString(s.Pattern, x); !ok {
 				return false
 			}
 		}
-	case "boolean":
-		_, ok := v.(bool)
-		return ok
+	case float64:
+		switch s.Type {
+		case "integer":
+			if math.Trunc(x) != x {
+				return false
+			}
+		case "number", "":
+		default:
+			return false
+		}
+		if math.IsNaN(x) || math.IsInf(x, 0) || s.Minimum != nil && x < float64(*s.Minimum) || s.Maximum != nil && x > float64(*s.Maximum) {
+			return false
+		}
+	case []any:
+		if s.Type != "" && s.Type != "array" || s.MinItems != nil && len(x) < *s.MinItems || s.MaxItems != nil && len(x) > *s.MaxItems {
+			return false
+		}
+		if s.Items != nil {
+			for _, item := range x {
+				if !s.Items.Valid(item) {
+					return false
+				}
+			}
+		}
+	case bool:
+		if s.Type != "" && s.Type != "boolean" {
+			return false
+		}
+	case nil:
+		if s.Type != "" {
+			return false
+		}
+	default:
+		return false
 	}
-	if len(s.OneOf) > 0 {
+	if len(s.OneOf) != 0 {
 		n := 0
 		for _, o := range s.OneOf {
 			if o.Valid(v) {
@@ -178,13 +205,13 @@ func definitions() []Action {
 	batch := Object(map[string]Schema{"targets": array(id, maxExplicitTargets)}, "targets")
 	multi := Schema{Type: "object", OneOf: []Schema{single, batch}}
 	container := Object(map[string]Schema{"id": id, "state": Str, "version": Str, "started_at": Str}, "id", "state", "version")
-	logsInput := Object(map[string]Schema{"target": id, "tail": {Type: "integer", Minimum: 1, Maximum: 1000}}, "target")
+	logsInput := Object(map[string]Schema{"target": id, "tail": integerRange(1, 1000)}, "target")
 	logs := Object(map[string]Schema{"id": id, "stdout": Str, "stderr": Str, "truncated": Bool}, "id", "stdout", "stderr", "truncated")
 	stats := Object(map[string]Schema{"id": id, "read_at": Str, "cpu_usage_ns": Number, "memory_usage_bytes": Number, "memory_limit_bytes": Number, "network_rx_bytes": Number, "network_tx_bytes": Number}, "id", "read_at", "cpu_usage_ns", "network_rx_bytes", "network_tx_bytes")
 	size := Object(map[string]Schema{"id": id, "writable_bytes": Number, "root_fs_bytes": Number}, "id", "writable_bytes", "root_fs_bytes")
 	host := Schema{Type: "string", Pattern: "^host$"}
 	hostInput := Object(map[string]Schema{"target": host})
-	exec := Object(map[string]Schema{"target": host, "argv": array(Str, 128), "timeout": {Type: "integer", Minimum: 1, Maximum: 300}}, "argv")
+	exec := Object(map[string]Schema{"target": host, "argv": array(Str, 128), "timeout": integerRange(1, 300)}, "argv")
 	result := Object(map[string]Schema{"exit_code": Number, "stdout": Str, "stderr": Str, "truncated": Bool, "timeout": Bool, "timeout_reason": Str}, "stdout", "stderr", "truncated", "timeout")
 	info := Object(map[string]Schema{"hostname": Str, "version": Str, "unraid_version": Str, "uptime_seconds": Number}, "hostname", "version", "uptime_seconds")
 	a := []Action{
@@ -195,14 +222,24 @@ func definitions() []Action {
 		{ID: "docker.container.size.get", Effect: "read", Target: "container", Input: single, Output: size, Evidence: "Docker Engine inspect writable-layer and root filesystem byte counts for the full ID", Requires: []string{"docker_socket"}},
 		{ID: "system.info.get", Effect: "read", Target: "host", Input: hostInput, Output: info, Evidence: "Host name, agent version, native Unraid release when available, and uptime", Backend: "auto"},
 		{ID: "system.resources.get", Effect: "read", Target: "host", Input: hostInput, Output: Object(map[string]Schema{"cpu_percent": Float, "load1": Float, "load5": Float, "load15": Float, "cores": Number, "memory": Object(map[string]Schema{"total_bytes": Number, "used_bytes": Number, "free_bytes": Number, "available_bytes": Number, "cached_bytes": Number, "swap_total_bytes": Number, "swap_used_bytes": Number}, "total_bytes", "used_bytes")}, "cpu_percent", "cores"), Evidence: "CPU utilization sampled from /proc/stat, load average and memory/swap from /proc/meminfo", Backend: "auto"},
-		{ID: "docker.container.exec", Effect: "exec", Target: "container", Input: Object(map[string]Schema{"target": id, "argv": array(Str, 128), "timeout": {Type: "integer", Minimum: 1, Maximum: 300}}, "target", "argv"), Output: runSchema(result), Preflight: true, Evidence: "Bounded streams and observed exit from the exec instance in the approved container", Requires: []string{"docker_socket"}},
+		{ID: "docker.container.exec", Effect: "exec", Target: "container", Input: Object(map[string]Schema{"target": id, "argv": array(Str, 128), "timeout": integerRange(1, 300)}, "target", "argv"), Output: runSchema(result), Preflight: true, Evidence: "Bounded streams and observed exit from the exec instance in the approved container", Requires: []string{"docker_socket"}},
 		{ID: "system.exec.host", Effect: "exec", Target: "host", Input: exec, Output: runSchema(result), Evidence: "Observed exit, bounded stdout/stderr and timeout"},
 	}
 	for _, v := range []string{"start", "stop", "restart", "pause", "unpause"} {
 		a = append(a, Action{ID: "docker.lifecycle." + v, Effect: "write", Target: "container", Input: multi, Output: runSchema(container), Preflight: true, Evidence: "Post-operation inspect of the same ID, state and native version", Requires: []string{"docker_socket"}})
 	}
 	a = append(a, dockerManagementActions()...)
-	return append(a, domainActions()...)
+	a = append(a, domainActions()...)
+	// Some definitions reuse the same envelope. Bind a separate copy to each
+	// action so lookup can discriminate even receipts with no evidence yet.
+	for i := range a {
+		if a[i].Effect != "read" {
+			props := maps.Clone(a[i].Output.Properties)
+			props["action"] = Schema{Type: "string", Enum: []string{a[i].ID}}
+			a[i].Output.Properties = props
+		}
+	}
+	return a
 }
 func Find(w, n string) (Action, bool) {
 	for _, a := range Actions {

@@ -14,14 +14,14 @@ func addNetworkWrites(write func(string, string, map[string]Schema, []string, st
 	write("network.tls_certificate.provision", "host", nil, nil, "Official certificate provisioning or renewal for the licensed, connected server. The receipt records the public leaf fingerprint, expiry, served SNI certificate and default redirect setting.")
 	write("network.tls_certificate.update", "host", map[string]Schema{"credential_ref": uuid}, []string{"credential_ref"}, "Locally served and saved replacement certificate for the management hostname. Supply PEM chain and matching private key through the one-use credential channel.")
 	write("network.tailscale.install", "host", nil, nil, "Approved stable plugin digests, package registration, daemon version and local login state")
-	write("network.ssh.update", "host", map[string]Schema{"enabled": Bool, "port": {Type: "integer", Minimum: 1, Maximum: 65535}}, []string{"enabled", "port"}, "Saved ident.cfg, emhttp state, sshd listeners and local SSH banner. Console recovery is available at /boot/config/plugins/unraid-cli/recovery/restore-ssh.sh.")
+	write("network.ssh.update", "host", map[string]Schema{"enabled": Bool, "port": integerRange(1, 65535)}, []string{"enabled", "port"}, "Saved ident.cfg, emhttp state, sshd listeners and local SSH banner. Console recovery is available at /boot/config/plugins/unraid-cli/recovery/restore-ssh.sh.")
 	write("network.outgoing_proxy.update", "host", map[string]Schema{
-		"slot": {Type: "integer", Maximum: 3}, "active": pattern(`^[0-3]$`), "name": pattern(`^([A-Za-z0-9][A-Za-z0-9 _.()-]{0,34})?$`), "url": pattern(`^(http://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5})?$`), "credential_ref": uuid, "clear_credentials": pattern(`^yes$`),
+		"slot": integerRange(0, 3), "active": pattern(`^[0-3]$`), "name": pattern(`^([A-Za-z0-9][A-Za-z0-9 _.()-]{0,34})?$`), "url": pattern(`^(http://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5})?$`), "credential_ref": uuid, "clear_credentials": pattern(`^yes$`),
 	}, []string{"slot"}, "Saved selected proxy slot, generated system configuration and proxy connection check. Authenticated slots may be staged while inactive.")
 	port := pattern(`^[1-9][0-9]{0,4}$`)
 	write("network.management_access.update", "host", map[string]Schema{"public_origin": pattern(`^https?://[^/?#@ ]+/?$`), "USE_SSL": pattern(`^(yes|no|auto)$`), "USE_TELNET": toggle, "USE_SSH": toggle, "PORT": port, "PORTSSL": port, "PORTSSH": port, "PORTTELNET": port}, []string{"public_origin"}, "Local listeners and saved configuration are checked. The original run remains pending until the client confirms at the new WebUI URL or the watchdog restores prior settings.")
 	write("network.management_access.confirm", "host", map[string]Schema{"stage_id": pattern(`^[0-9a-f]{64}$`), "credential_ref": uuid}, []string{"stage_id", "credential_ref"}, "Single-use proof from the authenticated WebUI at the proposed origin, bound to the original owner and run.")
-	listenPort := Schema{Type: "integer", Minimum: 1, Maximum: 65535}
+	listenPort := integerRange(1, 65535)
 	address := pattern(`^[a-fA-F0-9:.]+/[0-9]{1,3}$`)
 	key := pattern(`^[A-Za-z0-9+/]{43}=$`)
 	write("network.wireguard.tunnel.import", "tunnel", map[string]Schema{"credential_ref": uuid}, []string{"credential_ref"}, "Import a declarative server tunnel into an unused name using a one-use configuration file. Saved address, listen port, public identity and single-host peer grants are read back while the tunnel is inactive.")
@@ -36,12 +36,12 @@ func addNetworkWrites(write func(string, string, map[string]Schema, []string, st
 		write("network.smb.ad."+op, "host", map[string]Schema{"realm": pattern(`^[A-Za-z0-9.-]{3,80}$`), "account": pattern(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,39}$`), "credential_ref": uuid}, []string{"realm", "account", "credential_ref"}, "Configured Samba realm, local machine trust, exact computer account on the same domain controller and persisted trust database. The refreshed WebUI status is recorded separately.")
 	}
 	rule := Object(map[string]Schema{"interface": pattern(`^eth[0-9]+$`), "mac": pattern(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)}, "interface", "mac")
-	write("network.interface_rules.update", "host", map[string]Schema{"rules": {Type: "array", Items: &rule, MinItems: 2, MaxItems: 128}}, []string{"rules"}, "Verified saved NIC-name mappings. At the local console, unraid-agent interface-rules-restore stages the previous rules. After reboot compare live assignments using network.interface_rules.get.")
+	write("network.interface_rules.update", "host", map[string]Schema{"rules": {Type: "array", Items: &rule, MinItems: new(2), MaxItems: new(128)}}, []string{"rules"}, "Verified saved NIC-name mappings. At the local console, unraid-agent interface-rules-restore stages the previous rules. After reboot compare live assignments using network.interface_rules.get.")
 	for _, op := range []string{"add", "delete"} {
 		write("network.routing_rule."+op, "route", map[string]Schema{
 			"gateway":   pattern(`^[a-f0-9:.]+$`),
 			"interface": pattern(`^[A-Za-z0-9][A-Za-z0-9.-]{0,14}$`),
-			"metric":    {Type: "integer", Minimum: 1, Maximum: 9999},
+			"metric":    integerRange(1, 9999),
 		}, []string{"metric"}, "Exact prefix, next hop and metric in the running kernel. Changing a default route requires a separately reachable client path and leaves a local recovery record.")
 	}
 	write("network.smb.service.update", "host", map[string]Schema{

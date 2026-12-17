@@ -149,6 +149,8 @@ func TestDomainActions(t *testing.T) {
 			if len(m.Calls) != 0 {
 				t.Fatal("invalid input reached adapter")
 			}
+			// Export returns metadata here; TestDiagnosticDownload verifies the bytes.
+			readback := !a.Preflight && tc.id != "system.diagnostics.export"
 			if !a.Preflight {
 				if tc.id == "vm.usage.get" {
 					m.VMStates[vmID] = "running"
@@ -191,12 +193,17 @@ func TestDomainActions(t *testing.T) {
 					t.Fatal("missing reference")
 				}
 				assertApplied(t, f, tc, evidence)
+				readback = expectedStatus == "succeeded"
 				if got := f.domainApply(tc.id, in, plan, "test-key"); !reflect.DeepEqual(got, res) {
 					t.Fatal("retry changed receipt")
 				}
 			}
 			if m.Calls[tc.call] != 1 {
 				t.Fatalf("%s invoked %d times", tc.call, m.Calls[tc.call])
+			}
+			if readback {
+				// Both the expected backend call and its output or changed state matched.
+				t.Log("ledger-readback", tc.id)
 			}
 		})
 	}
@@ -328,6 +335,10 @@ func TestDiagnosticDownload(t *testing.T) {
 	f.state.Tokens[0].Targets = []string{"share:media"}
 	f.save()
 	check(t, f.req("GET", download, f.admin, "", nil), 403)
+	if f.model.Calls["diagnostics"] != 1 {
+		t.Fatal("expected one native diagnostics request")
+	}
+	t.Log("ledger-readback", "system.diagnostics.export")
 }
 func TestCredentialReferenceScope(t *testing.T) {
 	f := setupDomains(t)

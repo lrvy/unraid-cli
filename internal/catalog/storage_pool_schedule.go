@@ -24,23 +24,23 @@ func poolScheduleSchema(id string) Schema {
 		switch mode {
 		case "disabled":
 		case "hourly":
-			props["interval"] = Schema{Type: "integer", Minimum: 1, Maximum: 8}
+			props["interval"] = integerRange(1, 8)
 			required = append(required, "interval")
 		default:
-			props["hour"] = Schema{Type: "integer", Maximum: 23}
-			props["minute"] = Schema{Type: "integer", Maximum: 55}
+			props["hour"] = integerRange(0, 23)
+			props["minute"] = integerRange(0, 55)
 			required = append(required, "hour", "minute")
 			if mode == "weekly" {
-				props["day"] = Schema{Type: "integer", Maximum: 6}
+				props["day"] = integerRange(0, 6)
 				required = append(required, "day")
 			}
 			if mode == "monthly" {
-				props["day_of_month"] = Schema{Type: "integer", Minimum: 1, Maximum: 31}
+				props["day_of_month"] = integerRange(1, 31)
 				required = append(required, "day_of_month")
 			}
 		}
 		if mode != "disabled" && strings.Contains(id, ".balance.") {
-			props["usage"] = Schema{Type: "integer", Maximum: 100}
+			props["usage"] = integerRange(0, 100)
 		}
 		input.OneOf = append(input.OneOf, Object(props, required...))
 	}

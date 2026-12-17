@@ -9,7 +9,7 @@ A Go CLI plus a NAS-side service that manages **Unraid 7.4.1+** over a scoped
 token: plan → apply → receipt.
 
 Every action is permission-scoped (a token lists the actions **and the targets
-it may use**), mutations can be previewed with `--dry-run`, each write is
+it may use**), actions with preflight can be previewed with `--dry-run`, each write is
 dispatched once and recorded in a durable receipt you can look up later, and
 there is no WebUI dependency.
 
@@ -107,8 +107,8 @@ Use a token with Docker write access and enable writes in local policy.
 ```bash
 export TOKEN=./operator.token
 # 1) preview: plan without applying
-unraid-cli --server "$URAID" --token-file "$TOKEN" --dry-run \
-  call docker.lifecycle.stop --input '{"target":"<full-container-id>"}'
+unraid-cli --server "$URAID" --token-file "$TOKEN" \
+  call docker.lifecycle.stop --dry-run --input '{"target":"<full-container-id>"}'
 
 # 2) apply with the plan id; save the request UUID printed on stderr
 unraid-cli --server "$URAID" --token-file "$TOKEN" \
@@ -135,8 +135,9 @@ agent error. Diagnostics go to stderr, so `stdout | jq` is always safe.
   plugin's local settings page. The agent's HTTP/MCP surface cannot mint tokens.
 - **Read/write policy.** Global and per-domain `read_only` / `read_write` gates
   apply on top of the token; reads never require `read_write`.
-- **Preflight.** Every write has a plan (`--dry-run`); dispatch is idempotent
-  by request UUID and recorded in a receipt.
+- **Preflight.** `--dry-run` stops after the plan. `system.exec.host` has no
+  preflight: asking for a preview never submits the command. Dispatch is
+  idempotent by request UUID and recorded in a receipt.
 - **Sensitive paths.** Token secrets are stored only as SHA-256 digests in the
   private state directory (`STATE_DIR`, default
   `/mnt/user/appdata/unraid-cli/state`).
@@ -429,9 +430,10 @@ this build; each names the reason so a consumer can plan around it.
   `2025-11-25`, session + per-request bearer re-auth; tools generated from the
   catalog and gated by the token's grants). A stdio adapter is not packaged;
   a client-side bridge is possible but not shipped.
-- **`credential put` keeps one opaque field.** `{kind, value}` is accepted and
-  validated, but the vault still stores a single string; a typed per-kind store
-  is planned.
+- **Credentials are write-only.** Alongside the action and target, `/credentials`
+  accepts exactly one nonempty `secret` or `value`. The vault checks the kind
+  (`text`, `password`, `license_key`, or `json`) before use. For legacy uploads
+  without a kind, the action determines the expected kind.
 - **INI reads are not memoised.** The emhttp tables are kilobytes and read with
   `os.ReadFile`; caching them inside a request needs a context-threaded table
   cache and is deferred until profiling shows it matters.

@@ -16,7 +16,7 @@ func (s *Server) templateCredentials(op operation, consume bool) (map[string]str
 			continue
 		}
 		c, found := s.vault.items[ref]
-		if !found || c.owner != op.sub.ID || c.action != op.a.ID || c.target != op.targets[0] || !now.Before(c.expires) {
+		if !found || !c.matches(op.sub.ID, op.a.ID, op.targets[0], now) {
 			return nil, adapters.ErrNotApplied
 		}
 		secrets[ref] = c.secret

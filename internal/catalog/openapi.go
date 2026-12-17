@@ -16,8 +16,29 @@ func parameter(name, location string, required bool) M {
 	return M{"name": name, "in": location, "schema": Str, "required": required}
 }
 
+// Lookup uses the same closed envelopes (including action-specific evidence
+// and grant fields) as submission and replay. Receipts outlive backend
+// availability, so include authorized actions even when not callable today.
+func lookupSchema(actions []Action) Schema {
+	run := Schema{Type: "object"}
+	for _, a := range actions {
+		if a.Effect != "read" {
+			run.OneOf = append(run.OneOf, a.Output)
+		}
+	}
+	if len(run.OneOf) == 0 {
+		return Object(nil) // no authorized receipt variants
+	}
+	return run
+}
+
 // OpenAPI uses concrete workflow/action paths so hidden actions are not advertised.
 func OpenAPI(actions []Action, version string) M {
+	return OpenAPIWithRuns(actions, actions, version)
+}
+
+// OpenAPIWithRuns separates currently callable actions from authorized receipt types.
+func OpenAPIWithRuns(actions, lookupActions []Action, version string) M {
 	paths := M{}
 	obj := Schema{Type: "object"}
 	add := func(method, path string, in, out any) M {
@@ -46,11 +67,7 @@ func OpenAPI(actions []Action, version string) M {
 	for _, p := range []string{"/runs/{id}", "/runs/by-request/{requestId}"} {
 		add("get", p, nil, M{"$ref": "#/components/schemas/Run"})
 	}
-	cred := Object(map[string]Schema{
-		"action": Str, "target": Str, "secret": Str, "value": Str,
-		"kind": pattern(`^(text|password|license_key|json)?$`),
-	}, "action", "target")
-	add("post", "/credentials", cred, Object(map[string]Schema{"ref": Str}, "ref"))
+	add("post", "/credentials", CredentialInput, Object(map[string]Schema{"ref": Str}, "ref"))
 	binary := M{"type": "string", "format": "binary"}
 	upload := add("post", "/artifacts", nil, obj)
 	filename := parameter("X-Filename", "header", false)
@@ -105,7 +122,7 @@ func OpenAPI(actions []Action, version string) M {
 		"servers": []M{{"url": "/api/v2"}}, "paths": paths, "security": []M{{"bearer": []string{}}},
 		"components": M{
 			"securitySchemes": M{"bearer": M{"type": "http", "scheme": "bearer"}},
-			"schemas":         M{"Error": Object(map[string]Schema{"code": Str, "message": Str, "missing": {Type: "array", Items: &Str}}, "code", "message"), "Run": runSchema(obj)},
+			"schemas":         M{"Error": Object(map[string]Schema{"code": Str, "message": Str, "missing": {Type: "array", Items: &Str}}, "code", "message"), "Run": lookupSchema(lookupActions)},
 		},
 	}
 }

@@ -88,6 +88,9 @@ func (c client) action(args []string) ([]byte, error) {
 	if *dryRun && a.Effect == "read" {
 		return nil, usage("--dry-run applies to mutations only")
 	}
+	if planning && !a.Preflight {
+		return nil, usage("preflight unsupported for " + a.ID + "; nothing submitted")
+	}
 	if !planning && a.Effect != "read" && !*apply {
 		return nil, usage("mutation requires --apply; nothing submitted")
 	}

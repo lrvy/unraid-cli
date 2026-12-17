@@ -158,7 +158,11 @@ func TestSystemSecretScopeAndReceipts(t *testing.T) {
 			if f.domainApply(id, input, plan, "bad-secret-ref")["status"] != "failed" {
 				t.Fatal("cross-action credential ref accepted")
 			}
-			input["credential_ref"] = submit(id)
+			kind := "password"
+			if id == "system.notifications.agents.update" {
+				kind = "json"
+			}
+			input["credential_ref"] = check(t, f.req("POST", "/credentials", f.admin, "", M{"action": id, "target": "host", "kind": kind, "value": mockSecret}), 200)["ref"]
 			plan = f.domainPlan(id, input)
 			result := f.domainApply(id, input, plan, "correct-ref")
 			if result["status"] != "succeeded" || f.model.SystemSettings[id]["configured"] != "yes" {

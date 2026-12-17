@@ -154,7 +154,7 @@ func TestA8TLSCommandLine(t *testing.T) {
 	if meta["owner"] != "operator" || meta["filename"] != "report.txt" || meta["target"] != "host" {
 		t.Fatal("incorrect artifact binding")
 	}
-	ref, stderr := run(0, "credential", "put", "--file", upload, "--action", "identity.credential.set", "--target", "user:alice")
+	ref, stderr := run(0, "credential", "put", "--file", upload, "--action", "identity.credential.set", "--target", "user:alice", "--kind", "password")
 	if len(ref) != 1 || ref["ref"] == nil || strings.Contains(stderr, "sample") {
 		t.Fatal("invalid write-only credential response")
 	}

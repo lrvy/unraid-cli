@@ -19,7 +19,7 @@ func storageTopologyActions() []Action {
 	type props = map[string]Schema
 	pool := pattern("^[a-z]([a-z0-9._-]{0,38}[a-z_-])?$")
 	slots := pattern("^(parity2?|disk[1-9][0-9]?)$")
-	members := Schema{Type: "array", Items: &name, MaxItems: 240}
+	members := Schema{Type: "array", Items: &name, MaxItems: new(240)}
 	var actions []Action
 	add := func(id, kind string, fields props, req []string, ev string) {
 		fields["confirm"] = Bool
@@ -38,7 +38,7 @@ func storageTopologyActions() []Action {
 			a.Requires = append(a.Requires, "lsblk", "wipefs")
 		}
 		targets := a.Output.Properties["targets"]
-		targets.MaxItems = 242
+		targets.MaxItems = new(242)
 		a.Output.Properties["targets"] = targets
 		actions = append(actions, a)
 	}
@@ -46,14 +46,14 @@ func storageTopologyActions() []Action {
 	add("storage.array.new_config", "host", props{"preserve_array": Bool, "preserve_pools": Bool}, []string{"preserve_array", "preserve_pools"}, "NEW_ARRAY, changed array metadata and the requested preservation of assignments")
 	for _, verb := range []string{"assign", "unassign"} {
 		add("storage.disk.slot."+verb, "disk", props{"slot": slots}, []string{"slot"}, "Stable disk ID and indexed array slot verified in emhttp")
-		add("storage.pool.disk."+verb, "pool", props{"slot": {Type: "integer", Minimum: 1, Maximum: 240}, "disk": name}, []string{"slot", "disk"}, "Specified pool slot and assignment of each other member verified")
+		add("storage.pool.disk."+verb, "pool", props{"slot": integerRange(1, 240), "disk": name}, []string{"slot", "disk"}, "Specified pool slot and assignment of each other member verified")
 	}
 	add("storage.disk.format", "disk", props{}, nil, "All eligible filesystem roots mounted for the same member devices after masked format")
 	add("storage.disk.clear", "disk", props{}, nil, "Native clear started for the selected new data disk group")
 	add("storage.disk.rebuild.start", "disk", props{}, nil, "Native data reconstruction active for the selected set")
 	add("storage.disk.rebuild.cancel", "disk", props{}, nil, "Matching active reconstruction stopped")
 	add("storage.disk.wipe", "disk", props{}, nil, "No filesystem or partition signatures on the verified, unmounted physical device")
-	add("storage.pool.create", "pool", props{"slots": {Type: "integer", Minimum: 1, Maximum: 240}}, []string{"slots"}, "The requested number of empty slots in a new data pool")
+	add("storage.pool.create", "pool", props{"slots": integerRange(1, 240)}, []string{"slots"}, "The requested number of empty slots in a new data pool")
 	add("storage.pool.remove", "pool", props{}, nil, "Empty pool removed while neighboring assignments remain intact")
 	add("storage.pool.erase", "pool", props{}, nil, "No signatures on any verified member of the offline pool")
 	return actions

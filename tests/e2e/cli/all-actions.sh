@@ -7,7 +7,7 @@ STATE=${SWEEP_STATE:-/boot/config/plugins/unraid-cli/local-test/state}
 CERT=${SWEEP_CERT:-/boot/config/plugins/unraid-cli/local-test/cert.pem}
 A=${SWEEP_AGENT:-/usr/local/sbin/unraid-agent}
 CLI=${SWEEP_CLI:-/usr/local/sbin/unraid-cli}
-SERVER=${SWEEP_SERVER:-https://127.0.0.1:9443}
+SERVER=${SWEEP_SERVER:-https://127.0.0.1:19443}
 DISK_ID=${SWEEP_DISK_ID:-VMware_Virtual_SATA_Hard_Drive_01000000000000000001}
 W=$(mktemp -d)
 export SSL_CERT_FILE=$CERT
@@ -55,7 +55,7 @@ SWEEP_TARGETS=$(jq -cn --arg d "$DISK_ID" '{
   "template-source": ["clisweep"] }')
 SWEEP_CLI=$CLI SWEEP_SERVER=$SERVER SWEEP_TOKEN_FILE=$W/sweep.token \
 SWEEP_OPENAPI=/root/oa-full.json SWEEP_OUT=/root/sweep-report.json \
-SWEEP_TARGETS="$SWEEP_TARGETS" php /root/all-actions.php
+SWEEP_TARGETS="$SWEEP_TARGETS" php "$(dirname -- "$0")/all-actions.php"
 rc=$?
 
 echo "== cleanup =="
@@ -69,3 +69,4 @@ fi
 for d in $DOMAINS; do "$A" --state-dir "$STATE" policy set --domain "$d=inherit" >/dev/null 2>&1 || true; done
 echo "restored: array=$(mdstate) policy=$("$A" --state-dir "$STATE" policy get | jq -r '.mode // .state.mode // "?"' 2>/dev/null)"
 echo "SWEEP_EXIT=$rc"
+exit "$rc"

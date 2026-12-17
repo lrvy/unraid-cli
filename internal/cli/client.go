@@ -238,7 +238,7 @@ Commands
   call <action> --input JSON|@file [--apply] [--dry-run] [--plan ID] [--request-id UUID]
                                     read, or plan/apply a mutation
   run lookup <runId|requestId>      receipt lookup
-  credential put --file PATH --action A --target T [--kind password|license_key|json]
+  credential put --file PATH --action A --target T [--kind text|password|license_key|json]
   credential claim <ref> --out PATH
   artifact get <id> --out PATH | artifact put ...
   version                           print the version

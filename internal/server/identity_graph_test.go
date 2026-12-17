@@ -195,7 +195,7 @@ func init() {
 		f := setupDomains(t)
 		const a = "identity.registration.install_key"
 		secret := `{"name":"Pro.key","contents":"Zml4dHVyZQ=="}`
-		ref := check(t, f.req("POST", "/credentials", f.admin, "", M{"target": "host", "action": a, "secret": secret}), 200)
+		ref := check(t, f.req("POST", "/credentials", f.admin, "", M{"target": "host", "action": a, "value": secret, "kind": "license_key"}), 200)
 		in := M{"credential_ref": ref["ref"]}
 		pre, _ := paths(a)
 		f.state.Tokens[0].Targets = []string{"user:other"}

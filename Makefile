@@ -3,7 +3,7 @@ LDFLAGS := -X main.version=$(VERSION)
 export GOTOOLCHAIN := local
 export GOPROXY := off
 
-.PHONY: build test openapi version package package-test
+.PHONY: build test openapi version package package-test acceptance-ledger
 build:
 	mkdir -p dist
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=true -trimpath -ldflags '$(LDFLAGS)' -o dist/unraid-agent ./cmd/unraid-agent
@@ -17,6 +17,10 @@ package-test:
 
 test:
 	go vet ./... && go test -race ./...
+
+acceptance-ledger:
+	python3 -B scripts/test_check_acceptance.py
+	python3 scripts/check_acceptance.py
 
 openapi:
 	go run ./cmd/unraid-agent --openapi > openapi.json

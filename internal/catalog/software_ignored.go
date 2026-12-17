@@ -24,7 +24,7 @@ func ignoredReleaseActions() []Action {
 	out := Object(map[string]Schema{"items": versions}, "items")
 	run := runSchema(Object(map[string]Schema{"ref": Str}, "ref"))
 	clearResult := runSchema(Object(map[string]Schema{"ref": Str}, "ref"))
-	clearResult.Properties["targets"] = array(Str, 0)
+	clearResult.Properties["targets"] = Schema{Type: "array", Items: &Str, MinItems: new(1)}
 	reader := []string{"os_release_check"}
 	requires := []string{"os_release_check", "php_cli", "system_unshare", "system_mount"}
 	return []Action{

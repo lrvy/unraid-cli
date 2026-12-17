@@ -124,5 +124,6 @@ func rebuildReceiptProviders(before []adapters.Container) []string {
 
 func permittedRun(sub auth.Subject, a catalog.Action, rec runs.Run) bool {
 	return permittedQueueReceipt(sub, a, rec) && permitted(sub, a, rec.Targets) &&
+		(len(rec.Dependencies) == 0 || permitted(sub, a, rec.Dependencies)) &&
 		(len(rec.Members) == 0 || permitted(sub, a, rec.Members)) && (len(rec.NetworkProviders) == 0 || permitted(sub, a, rec.NetworkProviders))
 }
