@@ -623,3 +623,38 @@ Defects this round found and fixed:
    listing all plugins.
 5. **500s hid their cause.** Read failures now carry the adapter error
    (`cannot read target: <reason>`).
+
+## 2026-12-18 verification of v2026.12.17.0006 (offline gates + production read-only)
+
+Offline gates run in the agent container with the Go 1.27.5 toolchain
+(`/opt/data/tools/go`, tarball 70,771,336 B; go.mod requires go 1.27, the
+Ubuntu apt Go 1.22 is too old):
+
+| Gate | Result |
+| --- | --- |
+| `go vet ./...` | clean (no output) |
+| `go test ./internal/server/` | `ok github.com/lrvy/unraid-cli/internal/server 25.863s` |
+| `scripts/test_check_acceptance.py` | `Ran 2 tests ... OK` |
+| `scripts/check_acceptance.py` | `Offline OpenAPI: 607 paths, 307 unique action IDs (71 read, 205 write, 30 exec, 1 external)`; 217 handoff + 90 additional, none missing; SHA-256 `d8fee0f7b8efa873d769e63b650b017dfde8af81bad954d2320911ad851345e8`; 9 domains 307/307 HTTP cases passed (55 fixture-readback, 0 negative-only, 252 registered-not-attested); last line `Ledger matches offline OpenAPI and executed server cases. Guest gate not run.` |
+| `scripts/check-release.py --dist dist` | A9 working-candidate checks passed; checkout clean `54e3632`; 6 asset sha match `SHA256SUMS`; `unraid-agent` go1.27.5 `vcs.modified=false`; Archive 13 files / 11 dirs |
+
+The container client `/opt/data/bin/unraid-cli` now matches the host plugin:
+both report `v2026.12.17.0006` (old client kept as
+`/opt/data/bin/unraid-cli.bak-v0.1.3-alpha`). Verified by
+`system.info.get` → `{"unraid_version":"7.4.1","hostname":"tower","version":"v2026.12.17.0006"}`
+and `software.plugins.get` → `unraid-cli = 2026.12.17.0006`.
+
+Production read-only acceptance (host `tower`, Unraid 7.4.1, read-only token),
+13/13 exit code 0:
+`system.info.get`, `storage.array.status.get`, `storage.parity.status`,
+`storage.disk.list.get` (21 KB), `shares.list.get`, `shares.config.get`
+(`{"target":"appdata"}`; empty input returns rc=2 `input does not match action
+schema` because the action requires a target), `docker.image.list`,
+`docker.container.list`, `network.settings.get`, `identity.users.get`,
+`software.plugins.get`, `hardware.ups.get` (`available:false` is expected, no
+UPS), `vm.list.get`.
+
+**Guest gate: not run for this change.** The offline ledger still records the
+guest gate as skipped; no installed-guest evidence is claimed for
+v2026.12.17.0006. The v0.1.0-alpha release target and full A1–A9 gate remain
+open in the ledger note above.
