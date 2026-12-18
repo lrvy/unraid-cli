@@ -664,17 +664,34 @@ Reached the guest over SSH through the Windows host's NAT forward
 | Installed plugin | `/var/log/plugins/unraid-cli-0006.plg` present |
 | Installed CLI | `/usr/local/sbin/unraid-cli version` → `v2026.12.17.0006` |
 | Agent | running on `127.0.0.1:19443`, state dir on the boot flash (`unraid-cli/state`) |
-| Token + read | token issued for 4 host reads; `actions` exposed only 2 (`software.plugin.list`, `storage.array.status.get`) — both answered |
+| Token + read | token issued for 5 host reads; a later clean reboot exposed 4 (`hardware.sensors.get`, `network.settings.get`, `software.plugin.list`, `storage.array.status.get`) — all answered |
 | Capability loss | `system.info.get`, `docker.container.list` hidden by capability probe |
+
+**Clean-reboot retest (same VM, after a poweroff/poweron):** the plugin is
+reinstalled from the boot flash at every start (syslog `rc.local`:
+`unraid-cli-2026.12.17.0006-x86_64-1.txz installed`, `plugin: unraid-cli-0006.plg
+installed`), `/usr/local/sbin/unraid-cli version` → `v2026.12.17.0006`, and
+`unraid-agent` listens on `127.0.0.1:19443`. Root's token directory is in RAM
+and must be re-issued after a reboot; with a freshly issued token the
+`actions` view exposed 4 of the 5 requested reads (vs 2 in the pre-reboot
+probe) and all 4 answered:
+`hardware.sensors.get` → `{"items":[],"available":false,"reason":"no hwmon sensor inputs present"}`,
+`network.settings.get` → values, `software.plugin.list` → `7.4.1`,
+`storage.array.status.get` → `STOPPED`.
 
 Root cause of the capability loss: the VM has **no licensed flash** —
 `var.ini` shows `flashGUID=""`, `regCheck="ENOFLASH4"`, `regTy="Flash device
 error"`, `mdState="STOPPED"` (the 512 MB `vfat` `UNRAID` device `sdc` is an
 empty stick; the boot itself comes from the 8 GB `sda3` ZFS internal-boot
 pool). With emhttpd in the flash-error state the array cannot start and the
-capability probe hides most actions. A full installed-guest acceptance therefore
-needs a licensed flash GUID plus a started array, which this lab VM does not
-have (trial sign-in was abandoned earlier). The offline ledger still records
-the guest gate as skipped; no full installed-guest evidence is claimed for
-v2026.12.17.0006. The v0.1.0-alpha release target and full A1–A9 gate remain
-open in the ledger note above.
+capability probe hides most actions. A USB passthrough attempt (xHCI enabled,
+vendor/product filter, `usbattach`) made VirtualBox hold the physical SanDisk
+but it never enumerated inside the guest, so the GUID stayed empty. A full
+installed-guest acceptance therefore needs a licensed flash GUID plus a started
+array, which this lab VM does not have (trial sign-in was abandoned earlier).
+The earlier VMware guest of 2026-12-12 did reach `regTy="Trial"` and a running
+array with the same physical stick; that is a different VM and its evidence
+stands on its own line above. The offline ledger still records the guest gate
+as skipped; no full installed-guest evidence is claimed for v2026.12.17.0006.
+The v0.1.0-alpha release target and full A1–A9 gate remain open in the ledger
+note above.
