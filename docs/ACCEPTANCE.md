@@ -654,7 +654,27 @@ schema` because the action requires a target), `docker.image.list`,
 `software.plugins.get`, `hardware.ups.get` (`available:false` is expected, no
 UPS), `vm.list.get`.
 
-**Guest gate: not run for this change.** The offline ledger still records the
-guest gate as skipped; no installed-guest evidence is claimed for
+**Guest gate: attempted on the Windows lab VM (VirtualBox, BIOS firmware).**
+Reached the guest over SSH through the Windows host's NAT forward
+(`ProxyCommand` jump + the macOS lab key; the hermes key is not accepted):
+
+| Check | Result |
+| --- | --- |
+| Guest | hostname `Tower`, `uname -r` → `6.18.64-Unraid`, `/etc/unraid-version` → `7.4.1` |
+| Installed plugin | `/var/log/plugins/unraid-cli-0006.plg` present |
+| Installed CLI | `/usr/local/sbin/unraid-cli version` → `v2026.12.17.0006` |
+| Agent | running on `127.0.0.1:19443`, state dir on the boot flash (`unraid-cli/state`) |
+| Token + read | token issued for 4 host reads; `actions` exposed only 2 (`software.plugin.list`, `storage.array.status.get`) — both answered |
+| Capability loss | `system.info.get`, `docker.container.list` hidden by capability probe |
+
+Root cause of the capability loss: the VM has **no licensed flash** —
+`var.ini` shows `flashGUID=""`, `regCheck="ENOFLASH4"`, `regTy="Flash device
+error"`, `mdState="STOPPED"` (the 512 MB `vfat` `UNRAID` device `sdc` is an
+empty stick; the boot itself comes from the 8 GB `sda3` ZFS internal-boot
+pool). With emhttpd in the flash-error state the array cannot start and the
+capability probe hides most actions. A full installed-guest acceptance therefore
+needs a licensed flash GUID plus a started array, which this lab VM does not
+have (trial sign-in was abandoned earlier). The offline ledger still records
+the guest gate as skipped; no full installed-guest evidence is claimed for
 v2026.12.17.0006. The v0.1.0-alpha release target and full A1–A9 gate remain
 open in the ledger note above.
