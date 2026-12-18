@@ -1,6 +1,13 @@
 #!/bin/bash
 # Run on the isolated, installed 7.4.1 test guest. Supply the expected
 # disposable boot disk serial, the test service state directory and TLS CA.
+#
+# Version assertions compare against the candidate version rather than a
+# fixed literal. EXPECTED_VERSION (for example v2026.12.17.0006) is used when
+# set. Otherwise AGENT, when supplied, is queried with --version. With neither,
+# the script accepts any vMAJOR.MINOR.PATCH or date version vYYYY.MM.DD.NNNN.
+# The same version must be reported by every checked binary and by the
+# system.info read.
 set -euo pipefail
 trap 'echo "guest assertion failed on line $LINENO" >&2' ERR
 umask 077
@@ -30,7 +37,12 @@ status() {
         curl --silent --show-error --cacert "$SSL_CERT_FILE" --output "$root/http" --write-out '%{http_code}' "$endpoint/api/v2/$path"
     fi
 }
-for binary in "$TEST_CLI" /usr/local/sbin/unraid-agent; do [[ $("$binary" --version) = v0.1.0 ]]; done
+agent=${AGENT:-/usr/local/sbin/unraid-agent}
+version=${EXPECTED_VERSION:-}
+[[ -n $version ]] || version=$("$agent" --version)
+version_pattern='^v([0-9]+\.[0-9]+\.[0-9]+|[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4})$'
+[[ $version =~ $version_pattern ]]
+for binary in "$TEST_CLI" "$agent"; do [[ $("$binary" --version) = "$version" ]]; done
 printf 'invalid-test-input' >"$root/invalid"
 [[ $(status '' openapi.json) = 401 && $(status "$root/invalid" openapi.json) = 401 ]]
 grants=system.info.get,storage.array.status.get,system.time.get,network.interfaces.get,network.routes.get,software.plugins.get,hardware.usb.get
@@ -42,7 +54,7 @@ jq -e '[.paths[].post."x-action"? | select(. != null) | .id] as $seen | .openapi
 cli info | jq -e 'type == "object"' >/dev/null
 cli workflows | jq -e . >/dev/null
 cli call system.info --action get --input '{}' >"$root/info"
-jq -e --arg host "$(hostname)" '.hostname == $host and .version == "v0.1.0"' "$root/info" >/dev/null
+jq -e --arg host "$(hostname)" --arg version "$version" '.hostname == $host and .version == $version' "$root/info" >/dev/null
 cli call storage.array.status.get >"$root/status"
 md=$(sed -n 's/^mdState="\(.*\)"$/\1/p' /var/local/emhttp/var.ini)
 [[ -n $md ]]

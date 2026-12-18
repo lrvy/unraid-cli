@@ -1,6 +1,12 @@
 #!/bin/bash
 # Run only on a dedicated installed 7.4.1 test guest with a running plugin.
 # Each supplied directory contains the corresponding manifest and local txz.
+#
+# The candidate version is not a fixed literal. EXPECTED_VERSION (for example
+# v2026.12.17.0006) is used when set, otherwise it is read from the FILE Name
+# entry in TEST_PACKAGE_DIR/unraid-cli.plg. The resolved version must match the
+# installed Agent and names the candidate package. It has to be a v version:
+# vMAJOR.MINOR.PATCH or vYYYY.MM.DD.NNNN. The older fixture stays v0.0.0.
 set -euo pipefail
 umask 077
 : "${TEST_BOOT_DISK:?}" "${TEST_BOOT_SERIAL:?}" "${TEST_OLD_PACKAGE_DIR:?}" "${TEST_PACKAGE_DIR:?}"
@@ -12,9 +18,19 @@ cfg=/boot/config/plugins/unraid-cli/unraid-cli.cfg
 cache=${cfg%/*}
 manifest=/boot/config/plugins/unraid-cli.plg
 old=unraid-cli-0.0.0-x86_64-1.txz
-current=unraid-cli-0.1.0-x86_64-1.txz
 rc=/etc/rc.d/rc.unraid-cli
-[[ $("$installed" --version) = v0.1.0 ]]
+version=${EXPECTED_VERSION:-}
+version_pattern='^v([0-9]+\.[0-9]+\.[0-9]+|[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4})$'
+if [[ -n $version ]]; then
+    [[ $version =~ $version_pattern ]]
+else
+    candidate=$(sed -n 's/.*<FILE Name="[^"]*\/unraid-cli-\([^"/]*\)-x86_64-1\.txz">.*/\1/p' "$TEST_PACKAGE_DIR/unraid-cli.plg")
+    [[ -n $candidate ]]
+    version=v$candidate
+    [[ $version =~ $version_pattern ]]
+fi
+current="unraid-cli-${version#v}-x86_64-1.txz"
+[[ $("$installed" --version) = "$version" ]]
 "$rc" status >/dev/null
 mapfile -t service < <("$installed" service-config)
 [[ ${#service[@]} = 6 && ${service[2]} = 127.0.0.1:* ]]
@@ -61,7 +77,7 @@ install_local "$TEST_OLD_PACKAGE_DIR" "$old" >"$tmp/install.log" 2>&1
 [[ $("$installed" --version) = v0.0.0 && -f /var/log/packages/${old%.txz} ]]
 "$rc" status >/dev/null
 install_local "$TEST_PACKAGE_DIR" "$current" >"$tmp/upgrade.log" 2>&1
-[[ $("$installed" --version) = v0.1.0 && -f /var/log/packages/${current%.txz} && ! -e /var/log/packages/${old%.txz} ]]
+[[ $("$installed" --version) = "$version" && -f /var/log/packages/${current%.txz} && ! -e /var/log/packages/${old%.txz} ]]
 cmp "$installed" "$TEST_PACKAGE_DIR/unraid-agent"
 "$rc" status >/dev/null
 echo 'PASS native upgrade replaced the older test package with the candidate'
