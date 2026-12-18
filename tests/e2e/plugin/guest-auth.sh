@@ -25,7 +25,7 @@ cleanup() {
     rm -rf -- "$root"
 }
 trap cleanup EXIT
-endpoint=https://127.0.0.1:9443
+endpoint=${TEST_ENDPOINT:-https://127.0.0.1:9443}
 cli() { "$TEST_CLI" --server "$endpoint" --token-file "$root/reader" "$@"; }
 status() {
     local file=$1 path=$2

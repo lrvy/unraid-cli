@@ -16,7 +16,14 @@ grep -qx 'version="7.4.1"' /etc/unraid-version
 installed=/usr/local/sbin/unraid-agent
 cfg=/boot/config/plugins/unraid-cli/unraid-cli.cfg
 cache=${cfg%/*}
-manifest=/boot/config/plugins/unraid-cli.plg
+manifest=${TEST_MANIFEST:-/boot/config/plugins/unraid-cli.plg}
+if [[ ! -f $manifest ]]; then
+    # The Unraid plugin manager keeps the manifest under its installed
+    # basename (unraid-cli-<build>.plg); older fixtures used unraid-cli.plg.
+    for candidate_manifest in /boot/config/plugins/unraid-cli-*.plg; do
+        [[ -f $candidate_manifest ]] && manifest=$candidate_manifest && break
+    done
+fi
 old=unraid-cli-0.0.0-x86_64-1.txz
 rc=/etc/rc.d/rc.unraid-cli
 version=${EXPECTED_VERSION:-}

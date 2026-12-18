@@ -131,6 +131,9 @@ TEST_BOOT_DISK=/dev/sda TEST_BOOT_SERIAL=<serial> \
 
 Run each suite in its own turn, capture rc and stderr, and keep the output as
 evidence (the report in `docs/ACCEPTANCE.md` cites per-case transcripts).
+Add `TEST_MANIFEST` when the installed manifest has a build basename, and
+`TEST_ENDPOINT` (`http://127.0.0.1:19443` on this lab VM) when the agent has no
+TLS cert:
 
 ### 4.3 After the suites
 
@@ -154,14 +157,18 @@ evidence (the report in `docs/ACCEPTANCE.md` cites per-case transcripts).
 
 ## 6. Known traps (do not re-derive)
 
-- **manifest basename**: the installed manifest is `/boot/config/plugins/unraid-cli-0006.plg`
-  while `package-lifecycle.sh` uses `unraid-cli.plg`; `plugin remove` matches the
-  `/var/log/plugins/<basename>` link, so the script's `plugin remove unraid-cli.plg`
-  leaves `/usr/local/sbin/unraid-agent` behind. Fix the script or symlink both
-  names before running.
-- **endpoint scheme/port**: `guest-auth.sh` pins `https://127.0.0.1:9443`, the
-  guest agent listens `http://127.0.0.1:19443` with `TLS_CERT=""`. Either set
-  a cert or make the script read `LISTEN` from the cfg.
+- **manifest basename**: the Unraid plugin manager stores the installed
+  manifest under its build name (`/boot/config/plugins/unraid-cli-0006.plg`),
+  not `unraid-cli.plg`. `package-lifecycle.sh` now overrides the path with
+  `TEST_MANIFEST` and otherwise falls back to the first
+  `/boot/config/plugins/unraid-cli-*.plg` it finds, so the `plugin remove`
+  step and the manifest snapshot both follow the real file. Set `TEST_MANIFEST`
+  explicitly when more than one build manifest is left on the stick.
+- **endpoint scheme/port**: `guest-auth.sh` defaults to
+  `https://127.0.0.1:9443`; the VirtualBox guest agent listens
+  `http://127.0.0.1:19443` with `TLS_CERT=""`. Override with
+  `TEST_ENDPOINT=http://127.0.0.1:19443` (or whatever `LISTEN` in the cfg
+  reports) instead of editing the script.
 - **token store is RAM**: re-issue tokens after a reboot.
 - **`/boot` is vfat**: no `RENAME_EXCHANGE`, no hardlinks, `chown` EPERM; any
   publish path must branch on the FAT magic.
