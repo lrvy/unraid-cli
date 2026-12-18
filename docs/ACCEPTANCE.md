@@ -654,7 +654,7 @@ schema` because the action requires a target), `docker.image.list`,
 `software.plugins.get`, `hardware.ups.get` (`available:false` is expected, no
 UPS), `vm.list.get`.
 
-**Guest gate: PARTIAL — 2 PASS / 2 FAIL / 0 env-limited** (see
+**Guest gate: FULL on the VirtualBox guest — 4 PASS / 0 FAIL** (2026-12-18, see
 [Known environment limits](#known-environment-limits-that-cannot-pass-on-this-guest)
 and [Guest gate — test result table](#guest-gate--test-result-table)).
 2 of the 4 installed-guest suites pass on the lab VM; the other 2 fail on
@@ -690,36 +690,29 @@ Suites are `tests/e2e/plugin/*.sh` from that tree, staged on the guest under
 | `package-lifecycle.sh` | `… TEST_OLD_PACKAGE_DIR=/tmp/pkg-stage-old TEST_PACKAGE_DIR=/tmp/pkg-stage EXPECTED_VERSION=v2026.12.17.0006 bash /tmp/package-lifecycle.sh` | 1 | **FAIL — script assumption, not a product defect** | `cp: cannot stat '/boot/config/plugins/unraid-cli.plg'`: the script hardcodes manifest basename `unraid-cli.plg`, the guest's installed manifest is `unraid-cli-0006.plg`. A diagnostic copy that overrode the name got past the copy but died at `plugin remove unraid-cli.plg` leaving `/usr/local/sbin/unraid-agent` in place (`plugin remove` matches the `/var/log/plugins/<basename>` link; the guest's link is `unraid-cli-0006.plg`). See [package-lifecycle.sh](#package-lifecyclesh--manifest-basename-and-plugin-remove-semantics) (1.735 s) |
 | `guest-auth.sh` | `… TEST_STATE_DIR=/boot/config/plugins/unraid-cli/state SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt TEST_CLI=/usr/local/sbin/unraid-cli EXPECTED_VERSION=v2026.12.17.0006 bash /tmp/guest-auth.sh` | 1 | **FAIL — script assumption, not a product defect** | version assertions passed for both binaries, then `guest assertion failed on line 47`: the script pins `https://127.0.0.1:9443` with `--cacert`, the guest agent listens `http://127.0.0.1:19443` with `tls_cert=""`, so `curl: (7) Failed to connect to 127.0.0.1:9443` and `[[ 000 = 401 ]]` fails. `https://…:19443` → `000`, `http://…:19443` → `401`. See [guest-auth.sh](#guest-authsh--endpoint-scheme-and-port-pinned-to-the-old-default) |
 
-**Counts (2026-12-18 rerun on the VirtualBox guest, after the script fixes in
-`7118b67` + the `scoped-openapi` clean-output-dir fix): PASS 3 / FAIL 1.**
-`service-events`, `scoped-openapi` and `package-lifecycle` all PASS; only
-`guest-auth` fails.
+**Counts (2026-12-18, VirtualBox guest, after the GraphQL key was wired in and
+the `guest-auth.sh` assertion fixed in `3c1d687`): **4 PASS / 0 FAIL**.**
+All four suites pass: `service-events`, `scoped-openapi`, `package-lifecycle`, `guest-auth`.
 
-**guest-auth failure diagnosis (corrected 2026-12-18).** The failure point is
-**not** the TLS endpoint any more — `ac18443` made the endpoint overridable and
-the suite now connects to `http://127.0.0.1:19443` fine. The suite fails at
-its line 57 jq assertion: the token's `openapi.json` lists **6** actions while
-the grants name 7 — `system.info.get` is missing (present instead:
-`hardware.usb.get`, `network.interfaces.get`, `network.routes.get`,
-`software.plugins.get`, `storage.array.status.get`, `system.time.get`). The
-same token gets HTTP 200 from `/api/v2/openapi.json`, so connectivity and
-auth are fine.
+**What closed guest-auth (2026-12-18).** Two separate gaps had to be fixed:
 
-Why it is hidden: `system.info.get` resolves through the `graphql` backend and
-the guest's `unraid-cli.cfg` leaves `UNRAID_GRAPHQL_API_KEY_FILE` empty
-(`keys.graphql.available=false`), so the capability probe hides the action.
-The GraphQL key file itself already exists
-(`.../config/plugins/dynamix.my.servers/keys/1083b945-….json`, 371 B, 0600;
-`jq -r .key` gives a 65-byte string) and a probe POST to
-`http://127.0.0.1/graphql` with that key returns 200
-(`versions.core.api = 4.37.12+023a3ca0`, matching the agent's
-`X.Y.Z+build` pattern). Wiring it in needs two edits on the guest:
-create a 0600 `graphql.api.key` (regular file, ≤ 4096 B) and point
-`UNRAID_GRAPHQL_API_KEY_FILE` at it in `unraid-cli.cfg`, then
-`/etc/rc.d/rc.unraid-cli restart` (the rc script exports `settings[5]` from
-`unraid-agent service-config`, so a restart is required for the env to reach
-the agent). Both are guest-side config writes and are pending the owner's
-approval.
+1. **GraphQL key not wired in.** `system.info.get` resolves through the
+   `graphql` backend; the guest's `unraid-cli.cfg` left
+   `UNRAID_GRAPHQL_API_KEY_FILE` empty (`keys.graphql.available=false`), so the
+   capability probe hid the action and the token's `openapi.json` listed 6
+   actions instead of the 7 grants. Fixed on the guest: `jq -r .key` from
+   `.../config/plugins/dynamix.my.servers/keys/1083b945-….json` (371 B, 0600)
+   into a 0600 `graphql.api.key` (65 B), pointed `UNRAID_GRAPHQL_API_KEY_FILE`
+   at it, then `/etc/rc.d/rc.unraid-cli restart` (the rc script exports
+   `settings[5]` from `unraid-agent service-config`, so an edit without the
+   restart never reaches the agent). The key answers `POST
+   http://127.0.0.1/graphql` with 200 (`versions.core.api = 4.37.12+023a3ca0`).
+   `unraid-cli call system.info.get` then returned
+   `{"unraid_version":"7.4.1","hostname":"Tower","version":"v2026.12.17.0006"}`.
+2. **Stale test assertion.** `guest-auth.sh` line 65 compared
+   `.values.mdState` against the emhttp value, but `storage.array.status.get`
+   returns a flat object (`state`, `state_enum`, `fs_state`, …). Fixed in
+   `3c1d687` to compare `.state == $md`.
 
 Earlier run on the same guest with the pre-fix scripts and a polluted
 `/tmp/openapi-out` was PASS 2 / FAIL 2 (`package-lifecycle` hit the manifest
@@ -812,9 +805,8 @@ connection failure from a 401 before asserting.
 - Parent card: task `t_d645bb82` (blocked on the same guest harness); this
   section records its child-card result for v2026.12.17.0006.
 
-**Guest gate: PARTIAL (PASS 3 / FAIL 1; the remaining FAIL is the
-`system.info.get` capability gap — GraphQL key not wired into the cfg; array
-rows also environment-limited — see the limits list above).**
+**Guest gate: 4 PASS / 0 FAIL on the VirtualBox guest (array rows remain
+environment-limited — see the limits list above).**
 
 **Clean-reboot retest (same VM, after a poweroff/poweron):** the plugin is
 reinstalled from the boot flash at every start (syslog `rc.local`:
@@ -841,7 +833,6 @@ array, which this lab VM does not have (trial sign-in was abandoned earlier).
 The earlier VMware guest of 2026-12-12 did reach `regTy="Trial"` and a running
 array with the same physical stick; that is a different VM and its evidence
 stands on its own line above. The guest gate for v2026.12.17.0006 is recorded
-above as **PARTIAL** (PASS 3 / FAIL 1, the remaining FAIL being the missing
-GraphQL key wiring; array rows environment-limited); no full installed-guest
-evidence is claimed for this version. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
+above as **4 PASS / 0 FAIL** after the GraphQL key wiring and the test-assertion
+fix; array rows remain environment-limited on this lab VM. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
 ledger note above.
