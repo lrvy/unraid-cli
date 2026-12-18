@@ -85,6 +85,34 @@ The guest baseline that the scripts rely on:
 - `TEST_CLI=/usr/local/sbin/unraid-cli`, `AGENT=/usr/local/sbin/unraid-agent`
 - `EXPECTED_VERSION` from `make -s version`
 
+### 3.1 Run the preflight before any suite
+
+`scripts/guest-preflight.sh` (bash only — the Unraid base image has no python3)
+checks steps 1–7 plus the manifest and the endpoint default, and fails closed:
+
+```sh
+scp -P 22022 … scripts/guest-preflight.sh root@127.0.0.1:/tmp/
+ssh -p 22022 … 'export TEST_BOOT_SERIAL=$(lsblk -ndo SERIAL /dev/sda | xargs); \
+  bash /tmp/guest-preflight.sh'
+```
+
+Measured on the lab VM 2026-12-18 (`preflight=ok (warnings=3)`, exit 0):
+
+```
+unraid-version=version="7.4.1"
+boot_disk=/dev/sda serial=VB46ecff86-a4270e98
+cli_version=v2026.12.17.0006 agent_version=v2026.12.17.0006
+cfg=/boot/config/plugins/unraid-cli/unraid-cli.cfg LISTEN=127.0.0.1:19443 TLS_CERT=<none>
+var.ini: mdState=STOPPED flashGUID= regCheck=ENOFLASH4 regTy=Flash device error
+manifest=/boot/config/plugins/unraid-cli.plg
+TEST_ENDPOINT defaulted from cfg (no TLS_CERT): http://127.0.0.1:19443
+```
+
+The three warnings are the environment limits (`mdState=STOPPED`,
+`flashGUID` empty, `TEST_OPENAPI_OUT` unset), not script faults. A wrong
+`TEST_BOOT_SERIAL` exits 1 with `PROBLEM:` — the preflight is not a rubber
+stamp. It reads no state that a suite would write: nothing is created under
+`/boot` or `/tmp`.
 ## 4. Acceptance run order
 
 All four installed-guest suites live in `tests/e2e/plugin/` and must be copied
@@ -198,3 +226,30 @@ binary sha256 sums, the suite table (command, exit, verdict, what it showed),
 and the environment-limit list. A summary line must state
 `Guest gate: PARTIAL — n PASS / n FAIL / n env-limited` or `FULL`. The same
 counts go into the kanban card and `/workspace/personal/cross-im/task-status.md`.
+
+## 9. One-shot reproduction (from an empty guest shell)
+
+```sh
+# on the Windows host (p3650), from the repo checkout
+scp -P 22022 -i ~/.ssh/hermes_ha scripts/guest-preflight.sh \
+    scripts/guest-run-suites.sh \
+    tests/e2e/plugin/{service-events,scoped-openapi,package-lifecycle,guest-auth}.sh \
+    root@127.0.0.1:/tmp/
+# on the guest
+export TEST_BOOT_SERIAL=$(lsblk -ndo SERIAL /dev/sda | xargs)
+export EXPECTED_VERSION=v2026.12.17.0006
+export TEST_OLD_PACKAGE_DIR=/tmp/pkg-stage-old TEST_PACKAGE_DIR=/tmp/pkg-stage
+export TEST_OPENAPI_OUT=/tmp/openapi-out
+export TEST_ENDPOINT=http://127.0.0.1:19443
+bash /tmp/guest-run-suites.sh
+```
+
+`scripts/guest-preflight.sh` runs first inside `guest-run-suites.sh`: exit 2
+means the preflight refused and **nothing was run**; exit 1 means at least one
+suite failed (the summary lists which). Every suite's rc and verdict is printed
+in the summary block, which is the text that goes into the ACCEPTANCE table.
+
+On the 2026-12-18 VirtualBox guest the preflight reports `ok (warnings=3)` and
+the suite outcomes depend on the §5 environment limits (array STOPPED, no
+flashGUID → the capability probe hides actions). Record what the run printed —
+the summary block is the ACCEPTANCE evidence, not this paragraph.
