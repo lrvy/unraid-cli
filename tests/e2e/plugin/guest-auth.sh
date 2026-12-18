@@ -48,7 +48,11 @@ printf 'invalid-test-input' >"$root/invalid"
 grants=system.info.get,storage.array.status.get,system.time.get,network.interfaces.get,network.routes.get,software.plugins.get,hardware.usb.get
 record=$(admin token issue --out "$root/reader" --label guest-acceptance --actions "$grants")
 [[ $(stat -c %a "$root/reader") = 600 ]]
-if env -u SSL_CERT_FILE "$TEST_CLI" --server "$endpoint" --token-file "$root/reader" info >"$root/untrusted" 2>&1; then exit 1; fi
+# The untrusted-TLS assertion only applies to an https endpoint; a guest whose
+# agent runs plain http has no certificate to be untrusted against.
+if [[ $endpoint == https://* ]]; then
+    if env -u SSL_CERT_FILE "$TEST_CLI" --server "$endpoint" --token-file "$root/reader" info >"$root/untrusted" 2>&1; then exit 1; fi
+fi
 [[ $(status "$root/reader" openapi.json) = 200 ]]
 jq -e '[.paths[].post."x-action"? | select(. != null) | .id] as $seen | .openapi == "3.0.3" and ($seen | sort) == ($g | split(",") | sort)' --arg g "$grants" "$root/http" >/dev/null
 cli info | jq -e 'type == "object"' >/dev/null
