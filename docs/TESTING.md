@@ -143,7 +143,13 @@ as `TEST_PACKAGE_DIR`.
 | 3 | `package-lifecycle.sh` | + `TEST_OLD_PACKAGE_DIR`, `TEST_PACKAGE_DIR`, `EXPECTED_VERSION` | uninstall removes service+listener, upgrade, forced reinstall, config/state preserved |
 | 4 | `guest-auth.sh` | + `TEST_STATE_DIR`, `SSL_CERT_FILE`, `EXPECTED_VERSION` | versions, pinned TLS, scoped discovery, seven native reads, artifact round trip, revocation |
 
-Exact commands as run on 2026-12-18 (the 2 FAILs are script-side, see §6):
+Exact commands as run on 2026-12-18. Result of the rerun after the script
+fixes (`7118b67`, `88a41e2`, `ac18443`): **3 PASS / 1 FAIL** — `service-events`,
+`scoped-openapi`, `package-lifecycle` PASS; `guest-auth` FAIL at its line 57 jq
+assertion because `system.info.get` is missing from the token's action list
+(the GraphQL key is not wired into the cfg; see §6). An earlier run with the
+pre-fix scripts was 2 PASS / 2 FAIL (`package-lifecycle` manifest basename,
+`scoped-openapi` non-empty output dir, `guest-auth` the pinned 9443 endpoint).
 
 ```sh
 TEST_BOOT_DISK=/dev/sda TEST_BOOT_SERIAL=<serial> bash /tmp/service-events.sh
@@ -178,8 +184,17 @@ TLS cert:
   the array is `STOPPED` by design and stays that way.
 - **Capability-hidden reads**: `system.info.get` is behind the GraphQL probe
   (`keys.graphql`); the guest's GraphQL key file is not wired into the agent
-  cfg (`UNRAID_GRAPHQL_API_KEY_FILE` empty) so that action is hidden. Fixing
-  the cfg entry is environment work, not a code defect.
+  cfg (`UNRAID_GRAPHQL_API_KEY_FILE` empty) so that action is hidden, and
+  `guest-auth.sh` fails at line 57 because its token's openapi lists 6 actions
+  instead of the 7 grants. Fixing the cfg entry is environment work, not a code
+  defect. The key already exists on the guest
+  (`.../config/plugins/dynamix.my.servers/keys/<uuid>.json`, 371 B, 0600;
+  `jq -r .key` → 65-byte string) and answers `POST http://127.0.0.1/graphql`
+  with 200 (`versions.core.api = 4.37.12+023a3ca0`). To wire it: write the key
+  to a regular 0600 file (≤ 4096 B) and point `UNRAID_GRAPHQL_API_KEY_FILE` at
+  it in `unraid-cli.cfg`, then `/etc/rc.d/rc.unraid-cli restart` — the rc
+  script exports `settings[5]` from `unraid-agent service-config`, so a plain
+  cfg edit without a restart does not reach the agent.
 - **Docker/VM domain** need a running engine / libvirt; those are environment
   limits on the lab VMs unless enabled first (see the skill's pitfalls).
 
