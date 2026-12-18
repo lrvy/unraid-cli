@@ -23,7 +23,7 @@ Registration establishes a route, not a successful workflow. Counts come from th
 
 **Evidence for this checkout.** Every row names a passing HTTP case that actually invokes that action. The last three columns partition those cases. **Fixture-readback** requires action-specific input, the expected native adapter request and matching result/state in a local fixture. **Negative-only** is an asserted refusal, not a positive result. **Registered, not attested** means the case ran but this ledger does not claim a positive readback for it; a plan, partial receipt or even HTTP 200 is insufficient. This is a lower bound on readback, not a claim that the other workflows are unimplemented.
 
-**Guest-readback** requires a separate installed-guest case and independent native evidence on the identified build. The current guest gate was **skipped** (no guest run for this change): zero new guest successes claimed. Historical readbacks, negative-only observations, partial progress, appliance results and skips remain attributed to their original runs below; they are not added to the current fixture count.
+**Guest-readback** requires a separate installed-guest case and independent native evidence on the identified build. The current guest gate ran on 2026-12-18 for v2026.12.17.0006 and was **partial** (2 of 4 suites PASS; 2 FAIL on script-side assumptions; array rows environment-limited — see the guest-gate section below): zero new guest successes are added to the fixture count above. Historical readbacks, negative-only observations, partial progress, appliance results and skips remain attributed to their original runs below; they are not added to the current fixture count.
 
 **Version decision:** the Makefile builds `v2026.12.17.0006` for development — the version is `vYYYY.MM.DD.NNNN`: the build date plus a 4-digit per-day sequence (v0.1.4-alpha was tagged at 2f49e37, v0.1.3-alpha at 94b723c). The SPEC's `v0.1.0` release target and full A1–A9 gate have not been met by this ledger check. No release, package or tag is authorized by these counts.
 
@@ -635,7 +635,7 @@ Ubuntu apt Go 1.22 is too old):
 | `go vet ./...` | clean (no output) |
 | `go test ./internal/server/` | `ok github.com/lrvy/unraid-cli/internal/server 25.863s` |
 | `scripts/test_check_acceptance.py` | `Ran 2 tests ... OK` |
-| `scripts/check_acceptance.py` | `Offline OpenAPI: 607 paths, 307 unique action IDs (71 read, 205 write, 30 exec, 1 external)`; 217 handoff + 90 additional, none missing; SHA-256 `d8fee0f7b8efa873d769e63b650b017dfde8af81bad954d2320911ad851345e8`; 9 domains 307/307 HTTP cases passed (55 fixture-readback, 0 negative-only, 252 registered-not-attested); last line `Ledger matches offline OpenAPI and executed server cases. Guest gate not run.` |
+| `scripts/check_acceptance.py` | `Offline OpenAPI: 607 paths, 307 unique action IDs (71 read, 205 write, 30 exec, 1 external)`; 217 handoff + 90 additional, none missing; SHA-256 `d8fee0f7b8efa873d769e63b650b017dfde8af81bad954d2320911ad851345e8`; 9 domains 307/307 HTTP cases passed (55 fixture-readback, 0 negative-only, 252 registered-not-attested). The ledger itself only checks the offline OpenAPI and the executed server cases (its `Guest gate` line refers to that check, not to the installed-guest run); the installed-guest outcome for this version is the **partial** guest-gate section below, measured 2026-12-18. |
 | `scripts/check-release.py --dist dist` | A9 working-candidate checks passed; checkout clean `54e3632`; 6 asset sha match `SHA256SUMS`; `unraid-agent` go1.27.5 `vcs.modified=false`; Archive 13 files / 11 dirs |
 
 The container client `/opt/data/bin/unraid-cli` now matches the host plugin:
@@ -654,18 +654,130 @@ schema` because the action requires a target), `docker.image.list`,
 `software.plugins.get`, `hardware.ups.get` (`available:false` is expected, no
 UPS), `vm.list.get`.
 
-**Guest gate: attempted on the Windows lab VM (VirtualBox, BIOS firmware).**
-Reached the guest over SSH through the Windows host's NAT forward
-(`ProxyCommand` jump + the macOS lab key; the hermes key is not accepted):
+**Guest gate: PARTIAL — 2 PASS / 2 FAIL / 0 env-limited** (see
+[Known environment limits](#known-environment-limits-that-cannot-pass-on-this-guest)
+and [Guest gate — test result table](#guest-gate--test-result-table)).
+2 of the 4 installed-guest suites pass on the lab VM; the other 2 fail on
+script assumptions about the guest (manifest basename, endpoint scheme/port),
+**not** on product binaries — the failures were recorded as failures, not
+flipped to pass. The environment limits below block the array-dependent rows.
 
-| Check | Result |
+Environment of the run (2026-12-18, one sitting, all four suites):
+
+| Item | Value |
 | --- | --- |
-| Guest | hostname `Tower`, `uname -r` → `6.18.64-Unraid`, `/etc/unraid-version` → `7.4.1` |
-| Installed plugin | `/var/log/plugins/unraid-cli-0006.plg` present |
-| Installed CLI | `/usr/local/sbin/unraid-cli version` → `v2026.12.17.0006` |
-| Agent | running on `127.0.0.1:19443`, state dir on the boot flash (`unraid-cli/state`) |
-| Token + read | token issued for 5 host reads; a later clean reboot exposed 4 (`hardware.sensors.get`, `network.settings.get`, `software.plugin.list`, `storage.array.status.get`) — all answered |
-| Capability loss | `system.info.get`, `docker.container.list` hidden by capability probe |
+| Guest | Windows host `p3650` → VirtualBox VM **`unraid-cli`**, BIOS firmware (no EFI), 2 vCPU, 4.5 GB RAM |
+| OS | Unraid `7.4.1`, kernel `6.18.64-Unraid`, hostname `Tower` |
+| Boot / array | internal boot (no flash passthrough); `mdState="STOPPED"` |
+| SSH path | Windows `100.91.194.53:22022` → guest SSH `root@127.0.0.1` (key `hermes_ha`) |
+| Repo under test | `e439563` (main, includes the version-assertion fix); the guest's installed binaries were built from the same tree |
+| Version | `v2026.12.17.0006` — `unraid-agent --version` and `unraid-cli --version` both report it |
+| `unraid-agent` sha256 | `4e9a2a9e93e46ae9a25bcf81b9203c91b3c5b1e258a5d308939f177a60592b3b` |
+| `unraid-cli` sha256 | `ac8e89bfa50ae42675331013ae3872b51b9af848eafc461ad4c170911d00ac64` |
+| Binary provenance | both sums equal the repository `dist/SHA256SUMS` entries (`sha256sum -c` 6/6 OK); package `unraid-cli-2026.12.17.0006-x86_64-1.txz` sha256 `30c93880352de85bea44d377c60c5e9ccc46dda39a7be26a88bdc50f007fb617` |
+| Installed state | `/var/log/packages/unraid-cli-2026.12.17.0006-x86_64-1` present; `/var/log/plugins/unraid-cli-0006.plg`; agent listening `127.0.0.1:19443` (pid 29912), `rc.unraid-cli status` → `Agent is listening (PID 29912)`; `state.json` has `tls_cert=""`, `tls_key=""` |
+
+Suites are `tests/e2e/plugin/*.sh` from that tree, staged on the guest under
+`/tmp` and run with `TEST_BOOT_DISK=/dev/sda TEST_BOOT_SERIAL=VB46ecff86-a4270e98`
+(the guest boot disk serial; the scripts assert it before touching anything).
+
+### Guest gate — test result table
+
+| Case | Command (guest) | Exit | Verdict | What it showed |
+| --- | --- | ---: | --- | --- |
+| `service-events.sh` | `TEST_BOOT_DISK=/dev/sda TEST_BOOT_SERIAL=VB46ecff86-a4270e98 bash /tmp/service-events.sh` | 0 | **PASS** | both assertions hit: `PASS start waited for shared storage, repeated events kept one process and array stop retained state`; `PASS stale or unrelated Agent PIDs survived stop, and a managed legacy service stopped` (0.752 s) |
+| `scoped-openapi.sh` | `… TEST_CLI=/usr/local/sbin/unraid-cli TEST_OPENAPI_OUT=/tmp/openapi-out bash /tmp/scoped-openapi.sh` | 0 | **PASS** | `PASS HTTPS discovery, global and domain filtering, denied preflights, CLI read and revocation`; offline 607 paths / 307 actions, read-only 11 / 1, read+write 16 / 3; all three documents pass `scripts/check_openapi.py` (rc 0); document sha256 `7b60fc626de91e3e95f1570dd4b31e8c59a3c176eec475203d65f4910d178ec8` (offline), `25fff1be131b17bffb2400be61f9faab41d4d23a7a19e46c76f0a4a91441a4e3` (read), `7c23e97fab4e9d58d6c7a698dd7186e948f24adb49c0582e2b4d8934113534cd` (write) (0.497 s) |
+| `package-lifecycle.sh` | `… TEST_OLD_PACKAGE_DIR=/tmp/pkg-stage-old TEST_PACKAGE_DIR=/tmp/pkg-stage EXPECTED_VERSION=v2026.12.17.0006 bash /tmp/package-lifecycle.sh` | 1 | **FAIL — script assumption, not a product defect** | `cp: cannot stat '/boot/config/plugins/unraid-cli.plg'`: the script hardcodes manifest basename `unraid-cli.plg`, the guest's installed manifest is `unraid-cli-0006.plg`. A diagnostic copy that overrode the name got past the copy but died at `plugin remove unraid-cli.plg` leaving `/usr/local/sbin/unraid-agent` in place (`plugin remove` matches the `/var/log/plugins/<basename>` link; the guest's link is `unraid-cli-0006.plg`). See [package-lifecycle.sh](#package-lifecyclesh--manifest-basename-and-plugin-remove-semantics) (1.735 s) |
+| `guest-auth.sh` | `… TEST_STATE_DIR=/boot/config/plugins/unraid-cli/state SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt TEST_CLI=/usr/local/sbin/unraid-cli EXPECTED_VERSION=v2026.12.17.0006 bash /tmp/guest-auth.sh` | 1 | **FAIL — script assumption, not a product defect** | version assertions passed for both binaries, then `guest assertion failed on line 47`: the script pins `https://127.0.0.1:9443` with `--cacert`, the guest agent listens `http://127.0.0.1:19443` with `tls_cert=""`, so `curl: (7) Failed to connect to 127.0.0.1:9443` and `[[ 000 = 401 ]]` fails. `https://…:19443` → `000`, `http://…:19443` → `401`. See [guest-auth.sh](#guest-authsh--endpoint-scheme-and-port-pinned-to-the-old-default) |
+
+**Counts: PASS 2 / FAIL 2 / env-limited 0.** Total script time ≈ 3.0 s
+(0.752 + 0.497 + 1.735 + guest-auth failing before any timed request); the two
+failure diagnoses took another ≈ 2 min 10 s.
+
+### Known environment limits that cannot pass on this guest
+
+1. **Array is `STOPPED`** — `var.ini` reports `mdState="STOPPED"`. Every
+   array-dependent row (array start, running parity/mover, SHFS reads and
+   writes on an active array) is unreachable here; the earlier
+   [environment-limit note](#environment-limit-for-running-array-rows) is the
+   same VM.
+2. **`regTy="Flash device error"`** — the VM boots from an internal ZFS boot
+   pool with no USB flash passthrough (lab safety rule), so there is no
+   `flashGUID` (`flashGUID=""`), `regCheck="ENOFLASH4"` and
+   `configValid="error"`. emhttpd therefore refuses `cmdStart` with
+   `no registration key`, which is why the array stays stopped even when
+   asked to start. A VirtualBox USB-passthrough attempt on 2026-12-18 (xHCI
+   on, vendor/product filter, `usbattach`) captured the SanDisk stick on the
+   Windows side but it never enumerated in the guest — `lsusb` never showed
+   `0781:5596` and the GUID stayed empty. Closing this needs a disposable
+   **licensed** guest (the 2026-12-12 VMware trial guest above), not this VM.
+3. **No credentials for `system.info.get`** — the runner's token carries
+   `system.info.get`, but the action is resolved through the `graphql` backend
+   (`Backend: "auto"`, capability probe `keys.graphql`), and the guest's
+   `dynamix.my.servers/keys/` GraphQL API key is not wired into this guest's
+   agent (`UNRAID_GRAPHQL_API_KEY_FILE` unset, `keys.graphql.available=false`).
+   Result: `system.info.get` is **hidden by the capability probe** and answers
+   `unknown or unauthorized` (`curl` on 19443 with the bearer → not 200). This
+   is a missing guest credential, not a product failure; the analogous
+   `software.plugins.get` read on this guest did answer (`7.4.1`).
+4. **`docker.container.list` hidden** — Docker is not installed on this VM
+   (`docker.image.list` reads from an Engine that is absent), so the
+   capability probe hides it. Same reason as the earlier lab-VM report.
+5. **Still blocked / open** — the `package-lifecycle.sh` and `guest-auth.sh`
+   failures above are script bugs; they are **not** fixed here and the suites
+   were not re-run against a fixed copy in this sitting. Also open after the
+   run: a leftover `/boot/config/plugins/unraid-cli.plg` +
+   `/var/log/plugins/unraid-cli.plg` symlink (same sha256 `026a21a0…`, 4884 B
+   as the real `unraid-cli-0006.plg`) from the failed install — cleaning it is
+   a `/boot` write and was not done here.
+
+### package-lifecycle.sh — manifest basename and `plugin remove` semantics
+
+Two independent assumptions break the suite on this guest:
+
+- **A — manifest name.** Line 19 sets
+  `manifest=/boot/config/plugins/unraid-cli.plg`; the guest installs
+  `/boot/config/plugins/unraid-cli-0006.plg`, so `cp -- "$manifest"` exits
+  `ENOENT`. The README build flow produces `unraid-cli.plg`; the guest image
+  was installed from the versioned manifest.
+- **B — `plugin remove` matching.** With a diagnostic copy that normalised the
+  name, `plugin remove unraid-cli.plg` ran but left
+  `/usr/local/sbin/unraid-agent` on disk: `plugin remove` takes the basename
+  of a `/var/log/plugins/` link (here `unraid-cli-0006.plg`) and processes the
+  `remove` method of that link's plg; the guest's link is the versioned one,
+  so `removepkg unraid-cli` never ran. `set -e` then exited on
+  `[[ ! -e /usr/local/sbin/unraid-agent ]]` being false.
+
+Proposed fix (not applied in this run, tracked separately): derive the
+manifest basename from the installed plugin (`ls /boot/config/plugins/unraid-cli*.plg`
+or `basename`) and use the same basename in the `plugin remove` step; assert
+the target exists before the removal assertion.
+
+### guest-auth.sh — endpoint scheme and port pinned to the old default
+
+Line 28 pins `endpoint=https://127.0.0.1:9443` (TLS, `curl --cacert`), which
+was the pre-19443 default. The guest agent listens `http://127.0.0.1:19443`
+with `tls_cert=""` / `tls_key=""`, so the first request fails at connect
+(`000`), not at authentication. The version assertions before line 47 passed
+for both binaries.
+
+Proposed fix (not applied): read the listen address from
+`unraid-agent service-config` or accept a `TEST_ENDPOINT` override, and make
+the TLS pin / `SSL_CERT_FILE` assertion conditional on the scheme; distinguish
+connection failure from a 401 before asserting.
+
+### Guest gate evidence
+
+- Report: `/opt/data/kanban/boards/unraid-cli/attachments/t_19d94063/guest-e2e-v0006-report.md`
+- Per-case transcripts: `/opt/data/profiles/nova/cache/scratch/guest-e2e/out-service-events.txt`,
+  `out-scoped-openapi.txt`, `out-package-lifecycle.txt`, `out-guest-auth.txt`,
+  `out-final-state.txt`, `out-cleanup.txt`, plus `out-package-lifecycle-testcopy*.txt`
+  and `out-probe-*.txt` for the diagnosis.
+- Parent card: task `t_d645bb82` (blocked on the same guest harness); this
+  section records its child-card result for v2026.12.17.0006.
+
+**Guest gate: PARTIAL (PASS 2 / FAIL 2, both script-side; array rows
+environment-limited — see the limits list above).**
 
 **Clean-reboot retest (same VM, after a poweroff/poweron):** the plugin is
 reinstalled from the boot flash at every start (syslog `rc.local`:
@@ -691,7 +803,8 @@ installed-guest acceptance therefore needs a licensed flash GUID plus a started
 array, which this lab VM does not have (trial sign-in was abandoned earlier).
 The earlier VMware guest of 2026-12-12 did reach `regTy="Trial"` and a running
 array with the same physical stick; that is a different VM and its evidence
-stands on its own line above. The offline ledger still records the guest gate
-as skipped; no full installed-guest evidence is claimed for v2026.12.17.0006.
-The v0.1.0-alpha release target and full A1–A9 gate remain open in the ledger
-note above.
+stands on its own line above. The guest gate for v2026.12.17.0006 is recorded
+above as **PARTIAL** (PASS 2 / FAIL 2, both script-side; array rows
+environment-limited); no full installed-guest evidence is claimed for this
+version. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
+ledger note above.
