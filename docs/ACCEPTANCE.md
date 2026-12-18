@@ -693,16 +693,40 @@ Suites are `tests/e2e/plugin/*.sh` from that tree, staged on the guest under
 **Counts (2026-12-18 rerun on the VirtualBox guest, after the script fixes in
 `7118b67` + the `scoped-openapi` clean-output-dir fix): PASS 3 / FAIL 1.**
 `service-events`, `scoped-openapi` and `package-lifecycle` all PASS; only
-`guest-auth` fails and it is environment-limited (no TLS listener: the guest
-agent runs `http://127.0.0.1:19443` with `tls_cert=""`, the suite pins
-`https://127.0.0.1:9443` with `--cacert` → `curl: (7) Failed to connect to
-127.0.0.1:9443`).
+`guest-auth` fails.
+
+**guest-auth failure diagnosis (corrected 2026-12-18).** The failure point is
+**not** the TLS endpoint any more — `ac18443` made the endpoint overridable and
+the suite now connects to `http://127.0.0.1:19443` fine. The suite fails at
+its line 57 jq assertion: the token's `openapi.json` lists **6** actions while
+the grants name 7 — `system.info.get` is missing (present instead:
+`hardware.usb.get`, `network.interfaces.get`, `network.routes.get`,
+`software.plugins.get`, `storage.array.status.get`, `system.time.get`). The
+same token gets HTTP 200 from `/api/v2/openapi.json`, so connectivity and
+auth are fine.
+
+Why it is hidden: `system.info.get` resolves through the `graphql` backend and
+the guest's `unraid-cli.cfg` leaves `UNRAID_GRAPHQL_API_KEY_FILE` empty
+(`keys.graphql.available=false`), so the capability probe hides the action.
+The GraphQL key file itself already exists
+(`.../config/plugins/dynamix.my.servers/keys/1083b945-….json`, 371 B, 0600;
+`jq -r .key` gives a 65-byte string) and a probe POST to
+`http://127.0.0.1/graphql` with that key returns 200
+(`versions.core.api = 4.37.12+023a3ca0`, matching the agent's
+`X.Y.Z+build` pattern). Wiring it in needs two edits on the guest:
+create a 0600 `graphql.api.key` (regular file, ≤ 4096 B) and point
+`UNRAID_GRAPHQL_API_KEY_FILE` at it in `unraid-cli.cfg`, then
+`/etc/rc.d/rc.unraid-cli restart` (the rc script exports `settings[5]` from
+`unraid-agent service-config`, so a restart is required for the env to reach
+the agent). Both are guest-side config writes and are pending the owner's
+approval.
 
 Earlier run on the same guest with the pre-fix scripts and a polluted
 `/tmp/openapi-out` was PASS 2 / FAIL 2 (`package-lifecycle` hit the manifest
 basename, `scoped-openapi` hit the non-empty output dir, `guest-auth` the
-pinned endpoint). The three script-side defects were fixed in `7118b67` and
-confirmed by the rerun above.
+pinned `https://127.0.0.1:9443` endpoint with `curl: (7)`). Those three
+script-side defects were fixed in `7118b67` / `ac18443` and confirmed by the
+rerun above.
 (0.752 + 0.497 + 1.735 + guest-auth failing before any timed request); the two
 failure diagnoses took another ≈ 2 min 10 s.
 
@@ -788,9 +812,9 @@ connection failure from a 401 before asserting.
 - Parent card: task `t_d645bb82` (blocked on the same guest harness); this
   section records its child-card result for v2026.12.17.0006.
 
-**Guest gate: PARTIAL (PASS 3 / FAIL 1; the remaining FAIL is
-environment-limited — no TLS listener; array rows also
-environment-limited — see the limits list above).**
+**Guest gate: PARTIAL (PASS 3 / FAIL 1; the remaining FAIL is the
+`system.info.get` capability gap — GraphQL key not wired into the cfg; array
+rows also environment-limited — see the limits list above).**
 
 **Clean-reboot retest (same VM, after a poweroff/poweron):** the plugin is
 reinstalled from the boot flash at every start (syslog `rc.local`:
@@ -817,7 +841,7 @@ array, which this lab VM does not have (trial sign-in was abandoned earlier).
 The earlier VMware guest of 2026-12-12 did reach `regTy="Trial"` and a running
 array with the same physical stick; that is a different VM and its evidence
 stands on its own line above. The guest gate for v2026.12.17.0006 is recorded
-above as **PARTIAL** (PASS 3 / FAIL 1, the remaining FAIL being the pinned TLS
-endpoint; array rows environment-limited); no full installed-guest evidence is
-claimed for this version. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
+above as **PARTIAL** (PASS 3 / FAIL 1, the remaining FAIL being the missing
+GraphQL key wiring; array rows environment-limited); no full installed-guest
+evidence is claimed for this version. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
 ledger note above.
