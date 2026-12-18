@@ -690,7 +690,19 @@ Suites are `tests/e2e/plugin/*.sh` from that tree, staged on the guest under
 | `package-lifecycle.sh` | `… TEST_OLD_PACKAGE_DIR=/tmp/pkg-stage-old TEST_PACKAGE_DIR=/tmp/pkg-stage EXPECTED_VERSION=v2026.12.17.0006 bash /tmp/package-lifecycle.sh` | 1 | **FAIL — script assumption, not a product defect** | `cp: cannot stat '/boot/config/plugins/unraid-cli.plg'`: the script hardcodes manifest basename `unraid-cli.plg`, the guest's installed manifest is `unraid-cli-0006.plg`. A diagnostic copy that overrode the name got past the copy but died at `plugin remove unraid-cli.plg` leaving `/usr/local/sbin/unraid-agent` in place (`plugin remove` matches the `/var/log/plugins/<basename>` link; the guest's link is `unraid-cli-0006.plg`). See [package-lifecycle.sh](#package-lifecyclesh--manifest-basename-and-plugin-remove-semantics) (1.735 s) |
 | `guest-auth.sh` | `… TEST_STATE_DIR=/boot/config/plugins/unraid-cli/state SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt TEST_CLI=/usr/local/sbin/unraid-cli EXPECTED_VERSION=v2026.12.17.0006 bash /tmp/guest-auth.sh` | 1 | **FAIL — script assumption, not a product defect** | version assertions passed for both binaries, then `guest assertion failed on line 47`: the script pins `https://127.0.0.1:9443` with `--cacert`, the guest agent listens `http://127.0.0.1:19443` with `tls_cert=""`, so `curl: (7) Failed to connect to 127.0.0.1:9443` and `[[ 000 = 401 ]]` fails. `https://…:19443` → `000`, `http://…:19443` → `401`. See [guest-auth.sh](#guest-authsh--endpoint-scheme-and-port-pinned-to-the-old-default) |
 
-**Counts: PASS 2 / FAIL 2 / env-limited 0.** Total script time ≈ 3.0 s
+**Counts (2026-12-18 rerun on the VirtualBox guest, after the script fixes in
+`7118b67` + the `scoped-openapi` clean-output-dir fix): PASS 3 / FAIL 1.**
+`service-events`, `scoped-openapi` and `package-lifecycle` all PASS; only
+`guest-auth` fails and it is environment-limited (no TLS listener: the guest
+agent runs `http://127.0.0.1:19443` with `tls_cert=""`, the suite pins
+`https://127.0.0.1:9443` with `--cacert` → `curl: (7) Failed to connect to
+127.0.0.1:9443`).
+
+Earlier run on the same guest with the pre-fix scripts and a polluted
+`/tmp/openapi-out` was PASS 2 / FAIL 2 (`package-lifecycle` hit the manifest
+basename, `scoped-openapi` hit the non-empty output dir, `guest-auth` the
+pinned endpoint). The three script-side defects were fixed in `7118b67` and
+confirmed by the rerun above.
 (0.752 + 0.497 + 1.735 + guest-auth failing before any timed request); the two
 failure diagnoses took another ≈ 2 min 10 s.
 
@@ -776,7 +788,8 @@ connection failure from a 401 before asserting.
 - Parent card: task `t_d645bb82` (blocked on the same guest harness); this
   section records its child-card result for v2026.12.17.0006.
 
-**Guest gate: PARTIAL (PASS 2 / FAIL 2, both script-side; array rows
+**Guest gate: PARTIAL (PASS 3 / FAIL 1; the remaining FAIL is
+environment-limited — no TLS listener; array rows also
 environment-limited — see the limits list above).**
 
 **Clean-reboot retest (same VM, after a poweroff/poweron):** the plugin is
@@ -804,7 +817,7 @@ array, which this lab VM does not have (trial sign-in was abandoned earlier).
 The earlier VMware guest of 2026-12-12 did reach `regTy="Trial"` and a running
 array with the same physical stick; that is a different VM and its evidence
 stands on its own line above. The guest gate for v2026.12.17.0006 is recorded
-above as **PARTIAL** (PASS 2 / FAIL 2, both script-side; array rows
-environment-limited); no full installed-guest evidence is claimed for this
-version. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
+above as **PARTIAL** (PASS 3 / FAIL 1, the remaining FAIL being the pinned TLS
+endpoint; array rows environment-limited); no full installed-guest evidence is
+claimed for this version. The v0.1.0-alpha release target and full A1–A9 gate remain open in the
 ledger note above.
