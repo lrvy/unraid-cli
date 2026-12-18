@@ -62,7 +62,9 @@ jq -e --arg host "$(hostname)" --arg version "$version" '.hostname == $host and 
 cli call storage.array.status.get >"$root/status"
 md=$(sed -n 's/^mdState="\(.*\)"$/\1/p' /var/local/emhttp/var.ini)
 [[ -n $md ]]
-jq -e --arg md "$md" '.values.mdState == $md' "$root/status" >/dev/null
+# storage.array.status.get returns a flat object (state/state_enum/fs_state/...);
+# the emhttp mdState value lands in `.state`.
+jq -e --arg md "$md" '.state == $md' "$root/status" >/dev/null
 cli call system.time.get | jq -e '.time | strings | length > 15' >/dev/null
 cli call network.interfaces.get | jq -e 'any(.items[]; .ifname == "lo")' >/dev/null
 cli call network.routes.get | jq -e '.items | type == "array"' >/dev/null
