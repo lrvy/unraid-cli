@@ -23,7 +23,7 @@ Registration establishes a route, not a successful workflow. Counts come from th
 
 **Evidence for this checkout.** Every row names a passing HTTP case that actually invokes that action. The last three columns partition those cases. **Fixture-readback** requires action-specific input, the expected native adapter request and matching result/state in a local fixture. **Negative-only** is an asserted refusal, not a positive result. **Registered, not attested** means the case ran but this ledger does not claim a positive readback for it; a plan, partial receipt or even HTTP 200 is insufficient. This is a lower bound on readback, not a claim that the other workflows are unimplemented.
 
-**Guest-readback** requires a separate installed-guest case and independent native evidence on the identified build. The current guest gate ran on 2026-12-18 for v2026.12.17.0006 and was **partial** (2 of 4 suites PASS; 2 FAIL on script-side assumptions; array rows environment-limited — see the guest-gate section below): zero new guest successes are added to the fixture count above. Historical readbacks, negative-only observations, partial progress, appliance results and skips remain attributed to their original runs below; they are not added to the current fixture count.
+**Guest-readback** requires a separate installed-guest case and independent native evidence on the identified build. The current guest gate ran on 2026-12-18 for v2026.12.17.0006 and was **FULL** (4 of 4 suites PASS after the GraphQL key wiring and the `guest-auth.sh` assertion fix; array rows remain environment-limited — see the guest-gate section below): zero new guest successes are added to the fixture count above. Historical readbacks, negative-only observations, partial progress, appliance results and skips remain attributed to their original runs below; they are not added to the current fixture count.
 
 **Version decision:** the Makefile builds `v2026.12.17.0006` for development — the version is `vYYYY.MM.DD.NNNN`: the build date plus a 4-digit per-day sequence (v0.1.4-alpha was tagged at 2f49e37, v0.1.3-alpha at 94b723c). The SPEC's `v0.1.0` release target and full A1–A9 gate have not been met by this ledger check. No release, package or tag is authorized by these counts.
 
@@ -635,7 +635,7 @@ Ubuntu apt Go 1.22 is too old):
 | `go vet ./...` | clean (no output) |
 | `go test ./internal/server/` | `ok github.com/lrvy/unraid-cli/internal/server 25.863s` |
 | `scripts/test_check_acceptance.py` | `Ran 2 tests ... OK` |
-| `scripts/check_acceptance.py` | `Offline OpenAPI: 607 paths, 307 unique action IDs (71 read, 205 write, 30 exec, 1 external)`; 217 handoff + 90 additional, none missing; SHA-256 `d8fee0f7b8efa873d769e63b650b017dfde8af81bad954d2320911ad851345e8`; 9 domains 307/307 HTTP cases passed (55 fixture-readback, 0 negative-only, 252 registered-not-attested). The ledger itself only checks the offline OpenAPI and the executed server cases (its `Guest gate` line refers to that check, not to the installed-guest run); the installed-guest outcome for this version is the **partial** guest-gate section below, measured 2026-12-18. |
+| `scripts/check_acceptance.py` | `Offline OpenAPI: 607 paths, 307 unique action IDs (71 read, 205 write, 30 exec, 1 external)`; 217 handoff + 90 additional, none missing; SHA-256 `d8fee0f7b8efa873d769e63b650b017dfde8af81bad954d2320911ad851345e8`; 9 domains 307/307 HTTP cases passed (55 fixture-readback, 0 negative-only, 252 registered-not-attested). The ledger itself only checks the offline OpenAPI and the executed server cases (its `Guest gate` line refers to that check, not to the installed-guest run); the installed-guest outcome for this version is the **FULL** guest-gate section below, measured 2026-12-18. |
 | `scripts/check-release.py --dist dist` | A9 working-candidate checks passed; checkout clean `54e3632`; 6 asset sha match `SHA256SUMS`; `unraid-agent` go1.27.5 `vcs.modified=false`; Archive 13 files / 11 dirs |
 
 The container client `/opt/data/bin/unraid-cli` now matches the host plugin:
@@ -657,10 +657,11 @@ UPS), `vm.list.get`.
 **Guest gate: FULL on the VirtualBox guest — 4 PASS / 0 FAIL** (2026-12-18, see
 [Known environment limits](#known-environment-limits-that-cannot-pass-on-this-guest)
 and [Guest gate — test result table](#guest-gate--test-result-table)).
-2 of the 4 installed-guest suites pass on the lab VM; the other 2 fail on
-script assumptions about the guest (manifest basename, endpoint scheme/port),
-**not** on product binaries — the failures were recorded as failures, not
-flipped to pass. The environment limits below block the array-dependent rows.
+The two earlier script-assumption failures (`package-lifecycle.sh` manifest
+basename, `guest-auth.sh` endpoint scheme/port) were fixed in `7118b67` /
+`ac18443` and the suites were re-run after the GraphQL key wiring and the
+`guest-auth.sh` assertion fix (`3c1d687`). The environment limits below block
+the array-dependent rows.
 
 Environment of the run (2026-12-18, one sitting, all four suites):
 
@@ -752,10 +753,10 @@ failure diagnoses took another ≈ 2 min 10 s.
 4. **`docker.container.list` hidden** — Docker is not installed on this VM
    (`docker.image.list` reads from an Engine that is absent), so the
    capability probe hides it. Same reason as the earlier lab-VM report.
-5. **Still blocked / open** — the `package-lifecycle.sh` and `guest-auth.sh`
-   failures above are script bugs; they are **not** fixed here and the suites
-   were not re-run against a fixed copy in this sitting. Also open after the
-   run: a leftover `/boot/config/plugins/unraid-cli.plg` +
+5. **Resolved after this run** — the `package-lifecycle.sh` and `guest-auth.sh`
+   failures above were script bugs, fixed in `7118b67` / `ac18443` / `3c1d687`,
+   and all four suites pass on re-run (4 PASS / 0 FAIL, see the counts above).
+   Also open after the run: a leftover `/boot/config/plugins/unraid-cli.plg` +
    `/var/log/plugins/unraid-cli.plg` symlink (same sha256 `026a21a0…`, 4884 B
    as the real `unraid-cli-0006.plg`) from the failed install — cleaning it is
    a `/boot` write and was not done here.
