@@ -3,7 +3,7 @@
 [Chinese](README.zh-CN.md) · [Project contract](docs/SPEC.md) · [Action coverage](docs/COVERAGE.md)
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 A Go CLI plus a NAS-side service that manages **Unraid 7.4.1+** over a scoped
 token: plan → apply → receipt.
@@ -493,7 +493,7 @@ pull-request checklist. Security reports follow [`SECURITY.md`](SECURITY.md).
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MITNC-1.0 (MIT + NO CLAUDE). See [`LICENSE`](LICENSE).
 
 ## Version compatibility
 

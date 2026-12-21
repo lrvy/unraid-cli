@@ -3,7 +3,7 @@
 [English](README.md) · [项目契约](docs/SPEC.md) · [动作覆盖表](docs/COVERAGE.md)
 
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 面向 **Unraid 7.4.1+** 的受限 Token 远程管理：**计划 → 应用 → 回执**。
 
@@ -409,7 +409,7 @@ scripts/               打包与离线安装测试
 
 ## 许可
 
-MIT，见 [`LICENSE`](LICENSE)。
+MITNC-1.0（MIT + NO CLAUDE），见 [`LICENSE`](LICENSE)。
 
 ## 版本兼容矩阵
 
