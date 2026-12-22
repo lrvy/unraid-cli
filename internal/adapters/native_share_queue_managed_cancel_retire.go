@@ -9,9 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 )
+
+// mkdirCancelFallback serializes the three-step swap used when the filesystem
+// does not support RENAME_EXCHANGE (fuse.shfs).
+var mkdirCancelFallback sync.Mutex
 
 // Both names are under one held, private anchors directory. Linux EXCHANGE and
 // Darwin SWAP allow a regular file and a directory to exchange atomically.
@@ -41,8 +46,32 @@ func mkdirCancelExchange(base *os.Root, a, b string) error {
 	const exchange = 2
 	_, _, errno := syscall.Syscall6(trap, dir.Fd(), uintptr(unsafe.Pointer(left)), dir.Fd(), uintptr(unsafe.Pointer(right)), exchange, 0)
 	runtime.KeepAlive(dir)
-	if errno != 0 {
+	if errno == 0 {
+		return nil
+	}
+	if errno != syscall.EINVAL && errno != syscall.EOPNOTSUPP {
 		return errno
+	}
+	// fuse.shfs (Unraid /mnt/user) rejects RENAME_EXCHANGE with EINVAL and has
+	// no atomic swap primitive. Fall back to a three-step swap through a
+	// private temporary name inside the same held anchors directory; the
+	// caller re-verifies the marker object after this returns. Serialize so
+	// two concurrent retirements cannot interleave the temp name.
+	mkdirCancelFallback.Lock()
+	defer mkdirCancelFallback.Unlock()
+	tmp := a + ".cli-swap"
+	_ = base.Remove(tmp)
+	if err := base.Rename(b, tmp); err != nil {
+		return err
+	}
+	if err := base.Rename(a, b); err != nil {
+		_ = base.Rename(tmp, b)
+		return err
+	}
+	if err := base.Rename(tmp, a); err != nil {
+		_ = base.Rename(b, a)
+		_ = base.Rename(tmp, b)
+		return err
 	}
 	return nil
 }
