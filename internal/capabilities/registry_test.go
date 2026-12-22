@@ -33,3 +33,25 @@ func TestCacheAndFreshness(t *testing.T) {
 		t.Fatal("expired cache reused")
 	}
 }
+
+func TestProbePanicDegradesSnapshot(t *testing.T) {
+	r := New(time.Minute, func(context.Context) map[string]Fact { panic("boot generation read failed") })
+	done := make(chan Snapshot, 1)
+	go func() { done <- r.Snapshot(t.Context()) }()
+	select {
+	case s := <-done:
+		if len(s.Keys) != 0 {
+			t.Fatalf("panic left facts behind: %v", s.Keys)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Snapshot blocked after probe panic")
+	}
+	// A second call must not deadlock on the coalescing channel left by the panic.
+	if s := r.Snapshot(t.Context()); len(s.Keys) != 0 {
+		t.Fatalf("panic cached facts: %v", s.Keys)
+	}
+	good := New(time.Minute, func(context.Context) map[string]Fact { return map[string]Fact{"x": {Available: true}} })
+	if s := good.Snapshot(t.Context()); !s.Keys["x"].Available {
+		t.Fatal("healthy probe lost after panic test")
+	}
+}

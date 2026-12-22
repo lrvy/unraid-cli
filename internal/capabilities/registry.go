@@ -65,15 +65,24 @@ func (r *Registry) get(ctx context.Context, fresh bool) Snapshot {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			start := time.Now().UTC()
-			keys := r.probe(ctx)
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			if ctx.Err() != nil {
-				keys = nil
-			}
-			r.cached = Snapshot{start, maps.Clone(keys)}
-			r.pending = nil
-			close(done)
+			var keys map[string]Fact
+			// A probe is a read-only observation of the host; a panic there
+			// must degrade the snapshot, not kill the agent or leave the
+			// coalescing channel open so every later Snapshot waits 3s.
+			defer func() {
+				if recover() != nil {
+					keys = nil
+				}
+				r.mu.Lock()
+				if ctx.Err() != nil {
+					keys = nil
+				}
+				r.cached = Snapshot{start, maps.Clone(keys)}
+				r.pending = nil
+				close(done)
+				r.mu.Unlock()
+			}()
+			keys = r.probe(ctx)
 		}()
 	}
 	r.mu.Unlock()
