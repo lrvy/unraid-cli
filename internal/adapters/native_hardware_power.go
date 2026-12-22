@@ -143,6 +143,15 @@ func readPowerFile(path string, optional bool) (powerFile, error) {
 	return f, err
 }
 func (f powerFile) write(next []byte) error {
+	return f.writeWithin(context.Background(), next)
+}
+
+// writeWithin is write under a caller-supplied deadline so a fail-safe restore
+// still has time to finish after the request context expired.
+func (f powerFile) writeWithin(ctx context.Context, next []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	current, err := readPowerFile(f.path, !f.exists)
 	if err != nil || current.exists != f.exists || current.mode != f.mode || current.uid != f.uid || current.gid != f.gid || !bytes.Equal(current.bytes, f.bytes) {
 		return errors.New("native configuration changed")

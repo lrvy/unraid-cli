@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lrvy/unraid-cli/internal/catalog"
 )
@@ -156,6 +158,27 @@ func (s scheduleSnapshot) matches(src storageSchedule, form map[string]string) b
 
 const schedulerPHP = `$_POST=json_decode($argv[1],true,16,JSON_THROW_ON_ERROR); $_POST['#apply']='Apply'; require $argv[2];`
 
+// scheduleRollbackLimit bounds the fail-safe settings write after a failed
+// cron regeneration; the caller context may already be expired.
+const scheduleRollbackLimit = 10 * time.Second
+
+// restoreScheduleSettings writes the observed settings bytes back after a
+// failed schedule update and verifies them under a fresh deadline so a
+// half-applied update does not leave a saved schedule without its cron entry
+// (P1#13).
+func restoreScheduleSettings(ctx context.Context, saved powerFile) bool {
+	rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), scheduleRollbackLimit)
+	defer cancel()
+	if !saved.exists {
+		return true
+	}
+	if err := saved.writeWithin(rollback, saved.bytes); err != nil {
+		return false
+	}
+	got, err := readPowerFile(saved.path, false)
+	return err == nil && bytes.Equal(got.bytes, saved.bytes)
+}
+
 func (n NativeStorage) UpdateSchedule(ctx context.Context, action string, args map[string]any, expected ...string) (Reference, error) {
 	if err := authorize(ctx, action, "host"); err != nil {
 		return Reference{}, errors.Join(ErrNotApplied, err)
@@ -190,11 +213,24 @@ func (n NativeStorage) UpdateSchedule(ctx context.Context, action string, args m
 		return Reference{}, err
 	}
 	if _, err = n.tool.run(ctx, "/usr/bin/php", "-d", "short_open_tag=1", "-r", schedulerPHP, "--", string(payload), src.include); err != nil {
+		// The native cron regeneration failed after the settings file was
+		// replaced: put the observed section back so the host is not left with
+		// a saved schedule that no cron entry follows (P1#13).
+		if !restoreScheduleSettings(ctx, before.saved) {
+			return Reference{}, errors.Join(err, errors.New("saved schedule settings could not be rolled back"))
+		}
 		return Reference{}, err
 	}
 	after, err := n.scheduleSnapshot(src)
 	if err != nil || !after.matches(src, form) {
-		return Reference{}, errors.New("saved schedule or installed cron entries differ")
+		cause := err
+		if cause == nil {
+			cause = errTarget
+		}
+		if !restoreScheduleSettings(ctx, before.saved) {
+			return Reference{}, errors.Join(errors.New("saved schedule or installed cron entries differ"), errors.New("saved schedule settings could not be rolled back"), cause)
+		}
+		return Reference{}, errors.Join(errors.New("saved schedule or installed cron entries differ"), cause)
 	}
 	evidence := maps.Clone(form)
 	evidence["cron_digest"] = hash(string(after.fragment))

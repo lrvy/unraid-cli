@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"os"
 	"path/filepath"
@@ -20,6 +21,16 @@ type managedGuest struct {
 	noEffect                 bool
 }
 
+// id returns the UUID of the saved definition so `virsh list --all --uuid`
+// reports exactly the domains that exist in this fake.
+func (m *managedGuest) id() string {
+	var d managedVMXML
+	if xml.Unmarshal([]byte(m.saved), &d) == nil && d.UUID != "" {
+		return d.UUID
+	}
+	return testDomain
+}
+
 func (m *managedGuest) run(ctx context.Context, path string, a ...string) (string, error) {
 	if path != virsh {
 		return "", errTarget
@@ -27,8 +38,9 @@ func (m *managedGuest) run(ctx context.Context, path string, a ...string) (strin
 	m.calls = append(m.calls, slices.Clone(a))
 	switch a[0] {
 	case "list":
-		if m.saved != "" {
-			return testDomain, nil
+		// The list holds the UUIDs that exist; return the saved one.
+		if id := m.id(); id != "" && m.saved != "" {
+			return id, nil
 		}
 		return "", nil
 	case "dominfo":

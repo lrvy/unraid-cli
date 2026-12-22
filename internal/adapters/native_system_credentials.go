@@ -136,7 +136,10 @@ func (n NativeSystem) configureAgent(ctx context.Context, v map[string]string, s
 	if state {
 		p = active
 	}
-	if e := disk.Write(p, b); e != nil {
+	// The rendered agent script carries the credential in plain text. Publish
+	// it owner-only; a filesystem that cannot enforce 0600 (FAT /boot) fails
+	// closed instead of leaving the secret readable by other users (P1#10).
+	if e := disk.WriteOwned(p, b, 0600, os.Geteuid(), os.Getegid()); e != nil {
 		return Reference{}, e
 	}
 	ref, e := n.updateAgent(ctx, v)

@@ -28,7 +28,7 @@ func storagePoolActions() []Action {
 		case id == PoolConvert:
 			a.Target = "pool"
 			a.Evidence = "Observed balance conversion and verified allocation profile on the same Btrfs filesystem"
-			a.Input = Object(map[string]Schema{"pool": targetSchema("pool"), "profile": pattern("^(single|raid0|raid1|raid1c3|raid1c4|raid10|raid5|raid6)$")}, "pool", "profile")
+			a.Input = Object(map[string]Schema{"pool": targetSchema("pool"), "profile": pattern("^(single|raid0|raid1|raid1c3|raid1c4|raid10|raid5|raid6)$"), "confirm": Bool}, "pool", "profile", "confirm")
 			a.Requires = append(a.Requires, "btrfs")
 		case PoolScheduleAction(id):
 			a.Target = "pool"
@@ -86,6 +86,12 @@ func (a Action) poolTargets(in M) ([]string, error) {
 	}
 	if a.ID == "storage.disk.zfs.upgrade" && in["confirm"] != true {
 		return nil, errors.New("pool upgrade requires confirmation")
+	}
+	// A Btrfs profile conversion rewrites every block group on the pool and
+	// cannot be canceled back to the original layout. Require an explicit
+	// confirmation flag, same as the ZFS upgrade (P1#12).
+	if a.ID == PoolConvert && in["confirm"] != true {
+		return nil, errors.New("pool conversion requires confirmation")
 	}
 	var keys []string
 	if id, ok := in["target"].(string); ok {

@@ -149,11 +149,13 @@ func vmRequest(action string, in map[string]any) (string, []string, error) {
 // A successful full enumeration is required to establish absence. A connection
 // error or a failed lookup is never evidence that a UUID is available.
 func (n NativeVMs) absent(ctx context.Context, id string) error {
-	list, e := n.Domains(ctx, "")
+	// Inspect the raw UUID list: Domains(id) requires the id to be present,
+	// so an absent id would fail there instead of proving absence.
+	raw, e := n.tool.run(ctx, virsh, "list", "--all", "--uuid")
 	if e != nil {
 		return e
 	}
-	for _, v := range list.Items {
+	for v := range strings.FieldsSeq(raw) {
 		if !(catalog.Action{Target: "vm"}).ValidScope("vm:"+v) || v == id {
 			return errTarget
 		}
@@ -363,7 +365,8 @@ func (n NativeVMs) Manage(ctx context.Context, action string, in map[string]any,
 }
 
 func (n NativeVMs) manageDefinition(ctx context.Context, id, action string, in map[string]any) (Reference, error) {
-	var raw, wantOrder string
+	var raw, wantOrder, old string
+	var e error
 	if action == "vm.create" {
 		// name has already passed the catalog's XML-safe component pattern.
 		hypervisor, _ := in["hypervisor"].(string)
@@ -382,7 +385,7 @@ func (n NativeVMs) manageDefinition(ctx context.Context, id, action string, in m
 		}
 		raw = fmt.Sprintf("<domain type='%s'><name>%s</name><uuid>%s</uuid><memory unit='KiB'>%d</memory><vcpu>%d</vcpu><os><type arch='x86_64'>hvm</type><boot dev='hd'/></os><devices>%s</devices></domain>", hypervisor, in["name"], id, int64(in["memory_mib"].(float64))*1024, int(in["vcpus"].(float64)), devices.String())
 	} else {
-		_, old, e := n.readXML(ctx, id, "--inactive", "--security-info")
+		_, old, e = n.readXML(ctx, id, "--inactive", "--security-info")
 		if e != nil {
 			return Reference{}, ErrNotApplied
 		}
@@ -394,17 +397,28 @@ func (n NativeVMs) manageDefinition(ctx context.Context, id, action string, in m
 	if e := n.define(ctx, raw); e != nil {
 		return Reference{}, e
 	}
+	// A verified definition is what this operation returns. A failed readback
+	// or value check must not leave the new XML behind: put the previous
+	// definition back and report the failure. A create has nothing to restore.
+	restore := func() error {
+		if old == "" {
+			return nil
+		}
+		rc, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return n.define(rc, old)
+	}
 	observed, e := n.Configuration(ctx, id)
 	if e != nil {
-		return Reference{}, e
+		return Reference{}, errors.Join(e, restore())
 	}
 	v := observed.Values
 	if v["state"] != "shut off" {
-		return Reference{}, errTarget
+		return Reference{}, errors.Join(errTarget, restore())
 	}
 	if action == "vm.boot_order.update" {
 		if v["saved_boot_order"] != wantOrder {
-			return Reference{}, errTarget
+			return Reference{}, errors.Join(errTarget, restore())
 		}
 	} else {
 		if action == "vm.create" {
@@ -417,11 +431,11 @@ func (n NativeVMs) manageDefinition(ctx context.Context, id, action string, in m
 				protocol = ""
 			}
 			if v["name"] != in["name"] || v["saved_hypervisor"] != expected || v["saved_graphics"] != protocol || (in["cdrom"] == true) != (v["saved_cdrom_sda"] == "present") {
-				return Reference{}, errTarget
+				return Reference{}, errors.Join(errTarget, restore())
 			}
 		}
 		if v["saved_memory_kib"] != strconv.FormatInt(int64(in["memory_mib"].(float64))*1024, 10) || v["saved_vcpus"] != strconv.Itoa(int(in["vcpus"].(float64))) {
-			return Reference{}, errTarget
+			return Reference{}, errors.Join(errTarget, restore())
 		}
 	}
 	return vmReceipt(id, v), nil

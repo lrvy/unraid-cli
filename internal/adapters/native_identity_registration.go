@@ -19,6 +19,27 @@ import (
 
 const registrationAction = "identity.registration.install_key"
 
+// requirePrivateKey verifies that a published license key is still regular,
+// owner-only (0600) and owned by this process, using the directory root so the
+// check cannot follow a replacement symlink. FAT /boot cannot store those
+// permissions, so the install fails closed there (P1#11).
+func requirePrivateKey(dir *os.Root, name string) error {
+	f, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return errTarget
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return errTarget
+	}
+	meta, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || info.Mode().Perm()&0077 != 0 || int(meta.Uid) != os.Geteuid() {
+		return errors.New("license key permissions are not owner-only")
+	}
+	return nil
+}
+
 type registrationKey struct {
 	Name     string `json:"name"`
 	Contents []byte `json:"contents"`
@@ -191,12 +212,21 @@ func (n *NativeIdentity) installRegistration(ctx context.Context, secret string,
 	if err != nil || closeErr != nil || checkErr != nil || before.version() != after || ctx.Err() != nil {
 		return Reference{}, errors.Join(ErrNotApplied, errTarget)
 	}
+	// The license private key must not be published on a filesystem that
+	// cannot keep it owner-only (FAT /boot). Verify the staged inode before
+	// the rename and fail closed on any mismatch (P1#11).
+	if err = requirePrivateKey(dir, stage.name); err != nil {
+		return Reference{}, errors.Join(ErrNotApplied, err)
+	}
 	if err = renameShareFile(stage, target, true); err != nil {
 		return Reference{}, errors.Join(ErrNotApplied, errTarget)
 	}
 	// Failures from here are ambiguous. Never unlink another writer's key.
 	if err := parent.Sync(); err != nil {
 		return Reference{}, errTarget
+	}
+	if err = requirePrivateKey(dir, key.Name); err != nil {
+		return Reference{}, err
 	}
 	published, err := n.bootRegistrationKey()
 	if err != nil || published.Name != key.Name || !bytes.Equal(published.Contents, key.Contents) {

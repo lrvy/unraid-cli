@@ -55,6 +55,20 @@ func WriteOwned(path string, b []byte, mode os.FileMode, uid, gid int) error {
 	}, mode.Perm()&0077 == 0)
 }
 
+// fatPermissions is a test-only hook that emulates a mount which accepts
+// chmod but does not enforce it (the FAT /boot flash). Nil in production.
+var fatPermissions func(path string) error
+
+// FatPermissionsHook installs the test emulation (tests only).
+func FatPermissionsHook(f func(path string) error) { fatPermissions = f }
+
+func fatHook(name string) error {
+	if fatPermissions != nil {
+		return fatPermissions(name)
+	}
+	return nil
+}
+
 func replace(path string, b []byte, configure func(*os.File) error, requirePrivate bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -70,6 +84,9 @@ func replace(path string, b []byte, configure func(*os.File) error, requirePriva
 	// empty temporary file before writing bytes intended only for its owner.
 	if requirePrivate {
 		if err := configure(f); err != nil {
+			return err
+		}
+		if err := fatHook(f.Name()); err != nil {
 			return err
 		}
 		info, err := f.Stat()

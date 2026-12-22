@@ -204,6 +204,7 @@ func testPoolPolicyChange(t *testing.T, a catalog.Action) {
 	in := M{"pool": "cache"}
 	if a.ID == catalog.PoolConvert {
 		in["profile"] = "raid1"
+		in["confirm"] = true
 	} else {
 		in["mode"] = "weekly"
 		in["day"] = 2
@@ -230,6 +231,13 @@ func testPoolPolicyChange(t *testing.T, a catalog.Action) {
 		in["profile"] = "invalid"
 		preflight(422)
 		in["profile"] = "raid1"
+		// A profile conversion rewrites every block group: without an explicit
+		// confirm the plan is rejected before the backend is touched (P1#12).
+		in["confirm"] = false
+		preflight(422)
+		delete(in, "confirm")
+		preflight(422)
+		in["confirm"] = true
 	} else {
 		in["minute"] = 31
 		preflight(422)
