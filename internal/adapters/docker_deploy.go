@@ -611,6 +611,12 @@ func (d *Docker) applyDeployment(ctx context.Context, action, target string, sta
 		}
 		if start {
 			if e = d.deployState(ctx, v.ID, "start", "running"); e != nil {
+				// A create that cannot start leaves a created container under
+				// the requested name, which would block every retry with
+				// ErrContainerExists. Remove only this operation's ID.
+				discard, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				defer cancel()
+				_ = d.Change(discard, v.ID, "remove")
 				return Reference{}, e
 			}
 		}
