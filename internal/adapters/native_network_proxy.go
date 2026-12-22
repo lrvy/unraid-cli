@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -29,6 +30,7 @@ import (
 const outgoingProxyAction = "network.outgoing_proxy.update"
 const outgoingProxyPath = "/boot/config/plugins/dynamix/outgoingproxy.cfg"
 const proxyApplyScript = "/usr/local/emhttp/plugins/dynamix/scripts/set_proxy"
+const proxyRollbackLimit = 20 * time.Second
 
 var proxyName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.()-]{0,34}$`)
 var proxyUser = regexp.MustCompile(`^[A-Za-z0-9_.@+-]{1,100}$`)
@@ -362,14 +364,26 @@ func (n NativeNetwork) UpdateProxy(ctx context.Context, slot int, fields map[str
 	if err := disk.Write(path, want); err != nil {
 		return Reference{}, err
 	}
+	// Any failure after the rejected bytes reached disk restores the observed
+	// file and re-applies it, so the running host does not keep following a
+	// configuration this operation never confirmed.
+	applyFailed := func(cause error) error {
+		if n.restoreProxy(ctx, before, want, apply) {
+			return ErrNotApplied
+		}
+		return fmt.Errorf("outgoing proxy not applied and not restored: %w", cause)
+	}
 	if apply {
 		if _, err := n.run.run(ctx, "/usr/bin/php", "-d", "include_path=/usr/local/emhttp", proxyApplyScript); err != nil {
-			return Reference{}, err
+			return Reference{}, applyFailed(err)
 		}
 	}
 	after, err := n.proxyConfig()
 	if err != nil || !bytes.Equal(after, want) || apply && (!n.proxyApplied(active) || proxyOnline(ctx, active) != nil) {
-		return Reference{}, errTarget
+		if err == nil {
+			err = errTarget
+		}
+		return Reference{}, applyFailed(err)
 	}
 	ref := "outgoing-proxy:" + hash(string(after)) + ":disabled"
 	if !apply {
@@ -378,4 +392,40 @@ func (n NativeNetwork) UpdateProxy(ctx context.Context, slot int, fields map[str
 		ref = "outgoing-proxy:" + hash(string(after)) + ":reachable"
 	}
 	return Reference{Ref: ref}, nil
+}
+
+// restoreProxy rewrites a failed proxy update's observed configuration and
+// re-runs the native set_proxy helper against it. It runs on a fresh
+// WithoutCancel deadline because the failing caller context may already be
+// expired.
+func (n NativeNetwork) restoreProxy(ctx context.Context, before, rejected []byte, applied bool) bool {
+	rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), proxyRollbackLimit)
+	defer cancel()
+	now, e := n.proxyConfig()
+	if e != nil {
+		return false
+	}
+	if !bytes.Equal(now, before) {
+		if disk.Write(n.path(outgoingProxyPath), before) != nil {
+			return false
+		}
+	}
+	if back, e := n.proxyConfig(); e != nil || !bytes.Equal(back, before) {
+		return false
+	}
+	if !applied {
+		return true
+	}
+	if _, e := n.run.run(rollback, "/usr/bin/php", "-d", "include_path=/usr/local/emhttp", proxyApplyScript); e != nil {
+		return false
+	}
+	cfg, _, _, e := proxyConfigLines(before)
+	if e != nil {
+		return false
+	}
+	active, e := proxySelection(cfg)
+	if e != nil {
+		return false
+	}
+	return n.proxyApplied(active) && proxyOnline(rollback, active) == nil
 }

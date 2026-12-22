@@ -113,8 +113,14 @@ func TestNativeNetworkOutgoingProxy(t *testing.T) {
 	}
 	wrong = true
 	_, err = n.UpdateProxy(ctx, 0, map[string]string{"active": "1"}, "")
-	if err == nil || errors.Is(err, ErrNotApplied) || calls != 3 {
-		t.Fatal("did not report ambiguous readback", err)
+	if err == nil || errors.Is(err, ErrNotApplied) || calls != 4 {
+		t.Fatal("did not report ambiguous readback", err, "calls", calls)
+	}
+	// The observed selection was re-applied after the rollback.
+	// The helper kept rendering an unconfirmed address, so the observed
+	// selection is back on disk even though the rollback could not be proven.
+	if got := proxyConfigOf(t, n); !strings.Contains(got, "\nproxy_url_1=\""+proxy.URL+"\"\n") {
+		t.Fatal("unedited proxy selection not restored", got)
 	}
 }
 
