@@ -64,7 +64,7 @@ func OpenAPIWithRuns(actions, lookupActions []Action, version string) M {
 	for _, p := range []string{"/info", "/domains", "/workflows", "/openapi.json"} {
 		add("get", p, nil, obj)
 	}
-	for _, p := range []string{"/runs/{id}", "/runs/by-request/{requestId}"} {
+	for _, p := range []string{"/runs/{id}", "/runs/by-request/{request}"} {
 		add("get", p, nil, M{"$ref": "#/components/schemas/Run"})
 	}
 	add("post", "/credentials", CredentialInput, Object(map[string]Schema{"ref": Str}, "ref"))

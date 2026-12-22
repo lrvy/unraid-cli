@@ -84,6 +84,9 @@ func (s *Server) dockerCollectionVersion(ctx context.Context, op operation, key 
 		}
 	}
 	if key != "*" {
+		if len(rows) == 0 {
+			return "", errDockerManagement
+		}
 		return rows[0].Version, nil
 	}
 	b, e := json.Marshal(rows)
@@ -102,7 +105,7 @@ func (s *Server) currentDockerMember(ctx context.Context, op operation, row adap
 		return err == nil && slices.Contains(rows, row)
 	case "docker.containers.rebuild_all":
 		rows, err := s.dockerCollectionRows(ctx, op, []string{row.ID})
-		return err == nil && rows[0] == row
+		return err == nil && len(rows) == 1 && rows[0] == row
 	default:
 		c, err := s.Docker.Inspect(ctx, row.ID)
 		return err == nil && c.ID == row.ID && c.Version == row.Version
