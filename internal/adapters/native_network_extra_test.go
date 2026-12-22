@@ -161,8 +161,14 @@ func TestNativeNetworkExtra(t *testing.T) {
 	setupFiles()
 	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
-	if _, err = n.UpdateExtra(short, include, exclude); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err = n.UpdateExtra(short, include, exclude); !errors.Is(err, ErrNotApplied) {
 		t.Fatal("stale sockets accepted", err)
+	}
+	// The timed-out update must not leave the rejected file behind: the
+	// observed configuration is written back and reloaded again.
+	b, err = n.extraFile()
+	if err != nil || string(b) != string(renderExtra(extraSettings{})) {
+		t.Fatal("rejected update left its configuration in place", err, string(b))
 	}
 	put(extraConfig, "include_interfaces=\"eth1\"\nPATH=\"/other\"\n")
 	if _, err = n.ExtraVersion(ctx); err == nil {

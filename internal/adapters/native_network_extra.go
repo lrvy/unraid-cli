@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"net/netip"
@@ -22,6 +23,7 @@ const extraAction = "network.network_extra.update"
 const extraConfig = "/boot/config/network-extra.cfg"
 const extraRestore = "/boot/config/plugins/unraid-cli/recovery/restore-network-extra.sh"
 const showInterfaces = "/usr/local/emhttp/webGui/scripts/show_interfaces"
+const extraRollbackLimit = 20 * time.Second
 
 // Same sequence as 7.4.1 reload_services, without replacing any unrelated at
 // job. NTP does not consume network-extra.cfg (rc.library.source).
@@ -547,24 +549,78 @@ func (n NativeNetwork) UpdateExtra(ctx context.Context, include, exclude []strin
 	if e = disk.Write(n.path(extraConfig), data); e != nil {
 		return Reference{}, e
 	}
+	// Every failure after the rejected bytes reached disk restores the
+	// observed configuration before the error is reported.
 	for _, svc := range extraServices {
 		if _, e = n.run.run(ctx, filepath.Join("/etc/rc.d", "rc."+svc), "update"); e != nil {
-			return Reference{}, e
+			if n.restoreExtra(ctx, before, data) {
+				return Reference{}, ErrNotApplied
+			}
+			return Reference{}, fmt.Errorf("network extra reload of %s failed and the previous configuration could not be verified: %w", svc, e)
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	verifyCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		check, e := n.extraFile()
-		if e == nil && bytes.Equal(check, data) && n.extraReadback(ctx, peer, k, t, beforeProcs) {
+		if e == nil && bytes.Equal(check, data) && n.extraReadback(verifyCtx, peer, k, t, beforeProcs) {
 			return Reference{Ref: "network-extra:" + hash(string(data)) + ":nginx-listeners"}, nil
 		}
 		select {
-		case <-ctx.Done():
-			return Reference{}, ctx.Err()
+		case <-verifyCtx.Done():
+			if n.restoreExtra(ctx, before, data) {
+				return Reference{}, ErrNotApplied
+			}
+			return Reference{}, fmt.Errorf("network extra readback timed out and the previous configuration could not be verified: %w", verifyCtx.Err())
 		case <-tick.C:
 		}
 	}
+}
+
+// restoreExtra puts a failed network-extra update back to its observed
+// configuration: it writes the original bytes back and reloads every service
+// again so the running daemons no longer follow the rejected file, then checks
+// that the file is unchanged and the listeners still reflect it. The write and
+// reloads use a fresh deadline because the caller's context may already be
+// expired or cancelled (a timeout is one of the failure modes being rolled
+// back). It never touches the file unless it still holds the rejected data:
+// an independent administrator's edit is reported as "not restored" instead
+// of being overwritten.
+func (n NativeNetwork) restoreExtra(ctx context.Context, before, rejected []byte) bool {
+	rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), extraRollbackLimit)
+	defer cancel()
+	now, e := n.extraFile()
+	if e != nil || !bytes.Equal(now, rejected) || disk.Write(n.path(extraConfig), before) != nil {
+		return false
+	}
+	for _, svc := range extraServices {
+		if _, e = n.run.run(rollback, filepath.Join("/etc/rc.d", "rc."+svc), "update"); e != nil {
+			return false
+		}
+	}
+	old, e := readExtraConfig(before)
+	if e != nil {
+		return false
+	}
+	back, e := n.extraFile()
+	if e != nil || !bytes.Equal(back, before) {
+		return false
+	}
+	// The reload re-reads every listener from the restored file. Verify the
+	// same evidence as an applied update, when the restore deadline allows.
+	k, e := n.extraKernel(rollback)
+	if e != nil {
+		return false
+	}
+	peer, e := n.peerDevice(rollback)
+	if e != nil {
+		return false
+	}
+	t, e := k.validate(old, peer)
+	if e != nil {
+		return false
+	}
+	return n.extraReadback(rollback, peer, k, t, nil)
 }
