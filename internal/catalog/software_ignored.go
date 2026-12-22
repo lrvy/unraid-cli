@@ -16,11 +16,16 @@ const (
 // The value is a JSON selector and a literal grant; it never becomes a path.
 const IgnoredReleasePattern = `^[0-9]+\.[0-9]+(\.[0-9]+)?(-[^\r\n]+)?$`
 
+// maxIgnoredReleaseLength bounds a selector so one write can't mint tens of
+// thousands of release-target keys for plan, receipt and authorization checks.
+const maxIgnoredReleaseLength = 64
+
 func ignoredReleaseActions() []Action {
 	version := pattern(IgnoredReleasePattern)
+	version.MaxLength = new(maxIgnoredReleaseLength)
 	single := Object(map[string]Schema{"target": version}, "target")
 	list := Object(map[string]Schema{"target": version})
-	versions := Schema{Type: "array", Items: &version}
+	versions := Schema{Type: "array", Items: &version, MaxItems: new(maxExplicitTargets)}
 	out := Object(map[string]Schema{"items": versions}, "items")
 	run := runSchema(Object(map[string]Schema{"ref": Str}, "ref"))
 	clearResult := runSchema(Object(map[string]Schema{"ref": Str}, "ref"))
@@ -47,9 +52,16 @@ func ignoredReleaseClearTargets(input M) ([]string, error) {
 	if len(versions) == 0 {
 		return []string{"host"}, nil
 	}
+	if len(versions) > maxExplicitTargets {
+		return nil, errors.New("too many ignored versions")
+	}
 	keys := make([]string, 0, len(versions))
 	for _, v := range versions {
-		keys = append(keys, "release:"+v.(string))
+		s, ok := v.(string)
+		if !ok || len(s) > maxIgnoredReleaseLength {
+			return nil, errors.New("invalid ignored version")
+		}
+		keys = append(keys, "release:"+s)
 	}
 	slices.Sort(keys)
 	if len(slices.Compact(slices.Clone(keys))) != len(keys) {
