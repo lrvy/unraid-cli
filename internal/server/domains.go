@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -19,11 +20,10 @@ func (s *Server) version(ctx context.Context, op operation, key string, before *
 	if catalog.StorageTopologyAction(op.a.ID) {
 		version, e := s.Storage.TopologyVersion(ctx, op.a.ID, op.input)
 		if e != nil || version == "" {
-			msg := "native storage participants changed or unavailable"
 			if e != nil {
-				msg += ": " + e.Error()
+				log.Printf("storage topology version: %v", e)
 			}
-			return "", errors.New(msg)
+			return "", errors.New("native storage participants changed or unavailable")
 		}
 		return s.Backend + ":" + version, nil
 	}
