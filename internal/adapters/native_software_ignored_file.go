@@ -7,9 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 )
+
+// swapIgnoredFallback serializes the three-step swap used when the filesystem
+// does not support RENAME_EXCHANGE (fuse.shfs), so two concurrent swaps cannot
+// interleave their temporary name.
+var swapIgnoredFallback sync.Mutex
 
 const ignoredName = "ignored.json"
 const ignoredDir = "unraidcheck"
@@ -239,8 +245,59 @@ func swapIgnoredFiles(left, right fileEndpoint) error {
 	_, _, errno := syscall.Syscall6(trap, from.Fd(), uintptr(unsafe.Pointer(a)), to.Fd(), uintptr(unsafe.Pointer(b)), 2, 0)
 	runtime.KeepAlive(from)
 	runtime.KeepAlive(to)
-	if errno != 0 {
+	if errno == 0 {
+		return nil
+	}
+	if errno != syscall.EINVAL && errno != syscall.EOPNOTSUPP {
 		return errno
+	}
+	// fuse.shfs (Unraid /mnt/user) rejects RENAME_EXCHANGE with EINVAL, and
+	// there is no atomic swap primitive there. Fall back to a three-step swap
+	// through a private temporary name; callers re-read both sides afterwards
+	// and reject a mismatch (see the matches() checks around every caller).
+	swapIgnoredFallback.Lock()
+	defer swapIgnoredFallback.Unlock()
+	tmp := left.name + ".cli-swap"
+	_ = left.dir.Remove(tmp)
+	rename := func(src *os.Root, s string, dst *os.Root, d string) error {
+		ps, err := syscall.BytePtrFromString(s)
+		if err != nil {
+			return err
+		}
+		pd, err := syscall.BytePtrFromString(d)
+		if err != nil {
+			return err
+		}
+		fs, err := src.Open(".")
+		if err != nil {
+			return err
+		}
+		defer fs.Close()
+		fd, err := dst.Open(".")
+		if err != nil {
+			return err
+		}
+		defer fd.Close()
+		_, _, e := syscall.Syscall6(trap, fs.Fd(), uintptr(unsafe.Pointer(ps)), fd.Fd(), uintptr(unsafe.Pointer(pd)), 0, 0)
+		runtime.KeepAlive(fs)
+		runtime.KeepAlive(fd)
+		if e != 0 {
+			return e
+		}
+		return nil
+	}
+	if err := rename(right.dir, right.name, left.dir, tmp); err != nil {
+		return err
+	}
+	if err := rename(left.dir, left.name, right.dir, right.name); err != nil {
+		_ = rename(left.dir, tmp, right.dir, right.name)
+		return err
+	}
+	if err := rename(left.dir, tmp, left.dir, left.name); err != nil {
+		// Best effort: put the original left entry back where it was.
+		_ = rename(right.dir, left.name, left.dir, left.name)
+		_ = rename(left.dir, tmp, right.dir, right.name)
+		return err
 	}
 	return nil
 }
