@@ -262,8 +262,11 @@ func (s Store) PublishFlash(ctx context.Context, m FlashArchive, now func() time
 	// Deferred calls run LIFO: register the unlink first so the descriptor is
 	// closed before the name is removed. An unlink of an open file leaves a
 	// .fuse_hidden* on shfs, hiding the pending archive from the store sweep.
-	defer os.Remove(f.Name())
-	defer f.Close()
+	// os.Remove is a no-op once the file has been renamed to its final name.
+	defer func() {
+		os.Remove(f.Name())
+		f.Close()
+	}()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	digest := sha256.New()
