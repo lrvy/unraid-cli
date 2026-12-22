@@ -231,16 +231,26 @@ func (n NativeSoftware) CommunityInstall(ctx context.Context, id string) (Refere
 	if e = publishSoftwareFile(target, b); e != nil {
 		return Reference{}, e
 	}
+	// Any failure after the template is published must undo both the template
+	// and the container caDeploy created; otherwise caInputs sees a template
+	// and refuses the retry forever.
+	undo := func() {
+		_, _ = n.Tool.run(ctx, "/usr/bin/docker", "container", "rm", "-f", a.Name)
+		_ = os.Remove(target)
+	}
 	if e = n.runSoftwareChange(ctx, osPHP, "-d", "short_open_tag=1", "-r", caDeploy, "--", target, a.Name, a.Repository); e != nil {
+		undo()
 		return Reference{}, e
 	}
 	out, e := n.Tool.run(ctx, "/usr/bin/docker", "container", "inspect", "--format", `{{.Id}} {{.Name}} {{.Config.Image}} {{.State.Running}} {{index .Config.Labels "net.unraid.docker.managed"}}`, a.Name)
 	parts := strings.Fields(out)
 	if e != nil || len(parts) != 5 || len(parts[0]) != 64 || parts[1] != "/"+a.Name || parts[2] != a.Repository || parts[3] != "true" || parts[4] != "dockerman" {
+		undo()
 		return Reference{}, errTarget
 	}
 	actual, e := regular(target)
 	if e != nil || disk.Hash(actual) != disk.Hash(b) {
+		undo()
 		return Reference{}, errTarget
 	}
 	return Reference{Ref: parts[0] + ":" + disk.Hash(b)}, nil
