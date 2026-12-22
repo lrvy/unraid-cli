@@ -810,6 +810,15 @@ func (n NativeNetwork) ChangeWireGuard(ctx context.Context, action, name string,
 	}
 	actual, e := n.wgState(observe, name)
 	if e != nil || actual.boot != before.boot || actual.live.Up != before.live.Up || !bytes.Equal(actual.config, plan.conf) || !bytes.Equal(actual.meta, plan.meta) || (actual.config == nil) != (plan.conf == nil) {
+		// Re-reading the new state failed (or did not match). Restore the
+		// previous saved files and route, then only claim not-applied when the
+		// restored generation is proven.
+		if (plan.route == nil || plan.route.restore(observe, n) == nil) && wgStore(conf, plan.conf, before.config) == nil && wgStore(meta, plan.meta, before.meta) == nil && before.live.Up {
+			_, _ = n.run.run(observe, wgTool, "set", name, "down")
+		}
+		if restored, re := n.wgState(observe, name); e == nil && re == nil && restored.generation() == before.generation() {
+			return Reference{}, ErrNotApplied
+		}
 		return Reference{}, errors.New("WireGuard saved state could not be verified")
 	}
 	if actual.config != nil {
