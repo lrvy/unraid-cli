@@ -14,7 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 func validScope(a catalog.Action, t string) bool {
@@ -73,7 +75,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		reader = p
 		name = p.FileName()
 	}
-	if name == "" || len(name) > 255 || name != filepath.Base(name) || name == "." || name == ".." {
+	if name == "" || len(name) > 255 || name != filepath.Base(name) || name == "." || name == ".." || !validUploadName(name) {
 		invalid(w)
 		return
 	}
@@ -92,6 +94,21 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, m)
 }
+
+// validUploadName rejects control characters and invalid UTF-8: the name is
+// stored as metadata and replayed into Content-Disposition on download.
+func validUploadName(name string) bool {
+	if !utf8.ValidString(name) {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 func artifactLimit(w http.ResponseWriter) {
 	fail(w, 413, "size_limit", "artifact storage limit reached")
 }
@@ -122,7 +139,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410, "expired", "artifact expired")
 		return
 	}
-	f, e := os.Open(s.artifacts.BytesPath(id))
+	f, e := os.OpenFile(s.artifacts.BytesPath(id), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if e != nil {
 		lookupError(w, e)
 		return
