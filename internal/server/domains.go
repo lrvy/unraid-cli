@@ -675,7 +675,10 @@ func (s *Server) change(ctx context.Context, op operation) (adapters.Reference, 
 		return s.Identity.Credential(ctx, id, secret, func(value string) adapters.Reference {
 			now := s.Now()
 			expires := now.Add(s.TTL)
-			ref := s.vault.put(credential{owner: op.sub.ID, action: op.a.ID, target: op.targets[0], kind: catalog.CredentialKindFor(op.a.ID), secret: value, expires: expires}, now)
+			ref, ok := s.vault.put(credential{owner: op.sub.ID, action: op.a.ID, target: op.targets[0], kind: catalog.CredentialKindFor(op.a.ID), secret: value, expires: expires}, now)
+			if !ok {
+				return adapters.Reference{}
+			}
 			return adapters.Reference{Ref: ref, ExpiresAt: &expires}
 		})
 	case catalog.OSPrepare:

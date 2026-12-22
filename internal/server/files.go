@@ -170,7 +170,7 @@ type vault struct {
 	items map[string]vaultEntry
 }
 
-func (v *vault) put(c credential, now time.Time) string {
+func (v *vault) put(c credential, now time.Time) (string, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.items == nil {
@@ -181,6 +181,15 @@ func (v *vault) put(c credential, now time.Time) string {
 			v.removeLocked(ref)
 		}
 	}
+	perOwner := 0
+	for _, entry := range v.items {
+		if entry.owner == c.owner {
+			perOwner++
+		}
+	}
+	if perOwner >= maxCredentialsPerOwner || len(v.items) >= maxCredentialsTotal {
+		return "", false
+	}
 	id := disk.ID()
 	// Capture only the opaque reference, not the secret, in the callback.
 	timer := time.AfterFunc(c.expires.Sub(now), func() {
@@ -189,8 +198,14 @@ func (v *vault) put(c credential, now time.Time) string {
 		delete(v.items, id)
 	})
 	v.items[id] = vaultEntry{c, timer}
-	return id
+	return id, true
 }
+
+const (
+	maxSecretBytes         = 64 << 10
+	maxCredentialsPerOwner = 32
+	maxCredentialsTotal    = 256
+)
 
 // The caller holds mu and has verified that ref exists.
 func (v *vault) removeLocked(ref string) {
@@ -238,11 +253,19 @@ func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		secret = in["value"].(string)
 	}
+	if len(secret) == 0 || len(secret) > maxSecretBytes {
+		invalid(w)
+		return
+	}
 	kind, _ := in["kind"].(string)
 	if kind == "" {
 		kind = catalog.CredentialKindFor(action)
 	}
 	now := s.Now()
-	ref := s.vault.put(credential{owner: auth.From(r.Context()).ID, action: action, target: target, kind: kind, secret: secret, expires: now.Add(5 * time.Minute)}, now)
+	ref, ok := s.vault.put(credential{owner: auth.From(r.Context()).ID, action: action, target: target, kind: kind, secret: secret, expires: now.Add(5 * time.Minute)}, now)
+	if !ok {
+		fail(w, 413, "size_limit", "credential store limit reached")
+		return
+	}
 	reply(w, 200, M{"ref": ref})
 }
