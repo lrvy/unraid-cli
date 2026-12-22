@@ -18,6 +18,7 @@ type Schema struct {
 	Items      *Schema           `json:"items,omitempty"`
 	Enum       []string          `json:"enum,omitempty"`
 	MinLength  *int              `json:"minLength,omitempty"`
+	MaxLength  *int              `json:"maxLength,omitempty"`
 	WriteOnly  bool              `json:"writeOnly,omitempty"`
 	Pattern    string            `json:"pattern,omitempty"`
 	Minimum    *int              `json:"minimum,omitempty"`
@@ -74,7 +75,7 @@ func (s Schema) Valid(v any) bool {
 			}
 		}
 	case string:
-		if s.Type != "" && s.Type != "string" || s.MinLength != nil && utf8.RuneCountInString(x) < *s.MinLength {
+		if s.Type != "" && s.Type != "string" || s.MinLength != nil && utf8.RuneCountInString(x) < *s.MinLength || s.MaxLength != nil && utf8.RuneCountInString(x) > *s.MaxLength {
 			return false
 		}
 		if s.Pattern != "" {
