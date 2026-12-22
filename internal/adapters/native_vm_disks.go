@@ -206,32 +206,62 @@ func (n NativeVMs) changeDisk(ctx context.Context, action, id string, in map[str
 	if s, ok := in["size_mib"].(float64); ok {
 		size = int64(s) << 20
 	}
+	commit := false
 	switch action {
 	case "vm.disk.create":
+		dirExisted := true
+		if _, st := os.Stat(p.dir); errors.Is(st, os.ErrNotExist) {
+			dirExisted = false
+		}
+		attached := false
+		// Undo what this call created, newest first: detach the disk from the
+		// domain, remove the image file, then drop the directory if we made it.
+		undo := func() {
+			if attached {
+				_, _ = n.tool.run(ctx, virsh, "detach-disk", id, p.drive, "--config")
+			}
+			_ = os.Remove(p.local)
+			if !dirExisted {
+				_ = os.Remove(p.dir)
+			}
+		}
 		if e = os.Mkdir(p.dir, 0700); e != nil && !errors.Is(e, os.ErrExist) {
 			return Reference{}, ErrNotApplied
 		}
 		real, e := filepath.EvalSymlinks(p.dir)
 		if e != nil || real != p.dir {
+			undo()
 			return Reference{}, ErrNotApplied
 		}
 		f, e := os.OpenFile(p.local, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if e != nil {
+			undo()
 			return Reference{}, ErrNotApplied
 		}
 		if e = f.Close(); e != nil {
+			undo()
 			return Reference{}, e
 		}
 		if _, e = n.tool.run(ctx, qemuImg, "create", "-q", "-f", p.kind, p.local, strconv.FormatInt(size, 10)); e != nil {
+			undo()
 			return Reference{}, e
 		}
 		if cap, e := n.imageCapacity(ctx, p); e != nil || cap != size {
+			undo()
 			return Reference{}, errTarget
 		}
 		_, e = n.tool.run(ctx, virsh, "attach-disk", id, p.source, p.drive, "--sourcetype", "file", "--targetbus", "virtio", "--subdriver", p.kind, "--config")
 		if e != nil {
+			undo()
 			return Reference{}, e
 		}
+		attached = true
+		// The readback below must not leave a half-created disk behind either.
+		defer func() {
+			if !commit && attached {
+				undo()
+			}
+		}()
 	case "vm.disk.resize":
 		if _, e = n.tool.run(ctx, qemuImg, "resize", "-q", "-f", p.kind, p.local, strconv.FormatInt(size, 10)); e != nil {
 			return Reference{}, e
@@ -257,5 +287,6 @@ func (n NativeVMs) changeDisk(ctx context.Context, action, id string, in map[str
 	if e != nil || (size != 0 && cap != size) || (size == 0 && cap != p.capacity) {
 		return Reference{}, errTarget
 	}
+	commit = true
 	return vmReceipt(id, map[string]string{"drive": p.drive, "format": p.kind, "capacity_bytes": fmt.Sprint(cap), "attached": strconv.FormatBool(exists), "saved_digest": hash(xml)}), nil
 }
