@@ -195,3 +195,56 @@ func TestRegistrationFakePreservesOnlyActiveFile(t *testing.T) {
 		t.Fatal("fake rejected unchanged registration")
 	}
 }
+
+// TestRegistrationKeyPermissions pins P1#11: the license private key must be
+// published owner-only. A mount that answers chmod but stores 0666 (FAT /boot)
+// must fail closed before the rename, leaving no key in /boot/config.
+func TestRegistrationKeyPermissions(t *testing.T) {
+	n := newRegistrationFixture(t)
+	ctx := WithGrant(t.Context(), registrationAction, []string{"host"})
+	input := registrationInput(t, "Pro.key", "synthetic license fixture")
+	noRefresh := func(context.Context, string, ...string) (string, error) {
+		t.Fatal("unexpected native refresh")
+		return "", nil
+	}
+	root, err := os.OpenRoot(n.path("/boot/config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	// Control: a normal 0600 stage passes the private-key check.
+	stage := ".registration-fixture"
+	f, err := root.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := requirePrivateKey(root, stage); err != nil {
+		t.Fatalf("owner-only stage rejected: %v", err)
+	}
+	if err := root.Remove(stage); err != nil {
+		t.Fatal(err)
+	}
+
+	// FAT emulation: chmod succeeds but the inode stays world-readable.
+	prev := privateKeyPermissions
+	privateKeyPermissions = func(root *os.Root, name string) error {
+		return root.Chmod(name, 0666)
+	}
+	t.Cleanup(func() { privateKeyPermissions = prev })
+
+	_, err = n.installRegistration(ctx, input, noRefresh)
+	if !errors.Is(err, ErrNotApplied) || !strings.Contains(err.Error(), "permissions") {
+		t.Fatalf("non-private license key accepted: %v", err)
+	}
+	entries, readErr := os.ReadDir(n.path("/boot/config"))
+	if readErr != nil || len(entries) != 0 {
+		t.Fatalf("license key left behind: %v %v", entries, readErr)
+	}
+}

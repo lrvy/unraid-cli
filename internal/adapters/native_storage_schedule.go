@@ -165,14 +165,18 @@ const scheduleRollbackLimit = 10 * time.Second
 // restoreScheduleSettings writes the observed settings bytes back after a
 // failed schedule update and verifies them under a fresh deadline so a
 // half-applied update does not leave a saved schedule without its cron entry
-// (P1#13).
-func restoreScheduleSettings(ctx context.Context, saved powerFile) bool {
+// (P1#13). The caller hands in the exact bytes it wrote (written) because the
+// comparison in writeWithin requires the current file to match the observed
+// baseline before it will replace it.
+func restoreScheduleSettings(ctx context.Context, saved powerFile, written []byte) bool {
 	rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), scheduleRollbackLimit)
 	defer cancel()
 	if !saved.exists {
 		return true
 	}
-	if err := saved.writeWithin(rollback, saved.bytes); err != nil {
+	restore := saved
+	restore.bytes = written
+	if err := restore.writeWithin(rollback, saved.bytes); err != nil {
 		return false
 	}
 	got, err := readPowerFile(saved.path, false)
@@ -216,7 +220,7 @@ func (n NativeStorage) UpdateSchedule(ctx context.Context, action string, args m
 		// The native cron regeneration failed after the settings file was
 		// replaced: put the observed section back so the host is not left with
 		// a saved schedule that no cron entry follows (P1#13).
-		if !restoreScheduleSettings(ctx, before.saved) {
+		if !restoreScheduleSettings(ctx, before.saved, next) {
 			return Reference{}, errors.Join(err, errors.New("saved schedule settings could not be rolled back"))
 		}
 		return Reference{}, err
@@ -227,7 +231,7 @@ func (n NativeStorage) UpdateSchedule(ctx context.Context, action string, args m
 		if cause == nil {
 			cause = errTarget
 		}
-		if !restoreScheduleSettings(ctx, before.saved) {
+		if !restoreScheduleSettings(ctx, before.saved, next) {
 			return Reference{}, errors.Join(errors.New("saved schedule or installed cron entries differ"), errors.New("saved schedule settings could not be rolled back"), cause)
 		}
 		return Reference{}, errors.Join(errors.New("saved schedule or installed cron entries differ"), cause)

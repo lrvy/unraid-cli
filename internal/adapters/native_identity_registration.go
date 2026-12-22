@@ -19,11 +19,21 @@ import (
 
 const registrationAction = "identity.registration.install_key"
 
+// privateKeyPermissions is a test-only hook that wraps the owner-only check;
+// tests use it to emulate a mount that reports 0666 after chmod. Nil in
+// production.
+var privateKeyPermissions func(dir *os.Root, name string) error
+
 // requirePrivateKey verifies that a published license key is still regular,
 // owner-only (0600) and owned by this process, using the directory root so the
 // check cannot follow a replacement symlink. FAT /boot cannot store those
 // permissions, so the install fails closed there (P1#11).
 func requirePrivateKey(dir *os.Root, name string) error {
+	if privateKeyPermissions != nil {
+		if err := privateKeyPermissions(dir, name); err != nil {
+			return err
+		}
+	}
 	f, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return errTarget

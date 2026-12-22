@@ -195,3 +195,39 @@ func TestNativeStorageSchedules(t *testing.T) {
 		})
 	}
 }
+
+// TestStorageScheduleRollsBackOnToolFailure pins P1#13: after the settings file
+// is replaced, a failing cron regeneration must put the observed dynamix.cfg
+// bytes back instead of leaving a saved schedule with no cron entry.
+func TestStorageScheduleRollsBackOnToolFailure(t *testing.T) {
+	for _, action := range []string{"storage.trim.settings.update", "storage.parity.schedule.update"} {
+		t.Run(action, func(t *testing.T) {
+			f := newPowerFixture(t)
+			n := NativeStorage{diskAdminRoot: f.root}
+			const cfg = "/boot/config/plugins/dynamix/dynamix.cfg"
+			before := "[display]\nlocale=de_DE\n"
+			f.put(cfg, before)
+			f.put("/etc/cron.d/root", "# A different task\n0 0 * * * /bin/true\n")
+			ctx := powerGrant(t, action, "host")
+			args := map[string]any{"mode": "weekly", "days": "2", "hour": float64(4), "minute": float64(5)}
+			if action == "storage.parity.schedule.update" {
+				args = map[string]any{"mode": "custom", "days": "1,3", "months": "1,7", "day_of_month": "W2", "hour": float64(2), "minute": float64(30), "correct": false, "duration_hours": float64(4), "frequency_days": float64(1)}
+			}
+			var observed string
+			n.tool = func(_ context.Context, path string, args ...string) (string, error) {
+				observed = f.get(cfg)
+				return "", errors.New("cron regeneration failed")
+			}
+			_, err := n.UpdateSchedule(ctx, action, args)
+			if err == nil || !strings.Contains(err.Error(), "cron regeneration failed") {
+				t.Fatalf("failed regeneration reported as success: %v", err)
+			}
+			if observed == before {
+				t.Fatal("settings were not written before the tool ran")
+			}
+			if got := f.get(cfg); got != before {
+				t.Fatalf("settings not rolled back: %q", got)
+			}
+		})
+	}
+}
