@@ -1,6 +1,8 @@
 package adapters
 
 import (
+	"errors"
+	"io/fs"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -45,8 +47,25 @@ func renameShareFile(src, dst fileEndpoint, exclusive bool) error {
 	_, _, errno := syscall.Syscall6(trap, from.Fd(), uintptr(unsafe.Pointer(s)), to.Fd(), uintptr(unsafe.Pointer(d)), flags, 0)
 	runtime.KeepAlive(from)
 	runtime.KeepAlive(to)
-	if errno != 0 {
+	if errno == 0 || !exclusive || (errno != syscall.EINVAL && errno != syscall.EOPNOTSUPP) {
 		return errno
+	}
+	// RENAME_NOREPLACE unsupported here (fuse.shfs returns EINVAL; measured on
+	// the real Unraid host; linkat on shfs returns EPERM for directories, so
+	// link+unlink is not an option). Fall back to a plain renameat2 with
+	// flags=0 after confirming the destination does not exist. The check is
+	// done through the destination Root with lstat, so the window is the same
+	// one the callers already accept when they publish a new name.
+	if _, lerr := dst.dir.Lstat(dst.name); lerr == nil {
+		return syscall.EEXIST
+	} else if !errors.Is(lerr, fs.ErrNotExist) {
+		return lerr
+	}
+	_, _, perrno := syscall.Syscall6(trap, from.Fd(), uintptr(unsafe.Pointer(s)), to.Fd(), uintptr(unsafe.Pointer(d)), 0, 0)
+	runtime.KeepAlive(from)
+	runtime.KeepAlive(to)
+	if perrno != 0 {
+		return perrno
 	}
 	return nil
 }
