@@ -92,6 +92,7 @@ func (s *Server) reclaim(ctx context.Context) {
 			if err := s.artifacts.Sweep(now); err != nil {
 				log.Print("ordinary artifact sweep failed")
 			}
+			s.issued.sweep(now)
 		}
 	}
 }

@@ -58,6 +58,9 @@ func (s *Server) changeGraphIdentity(ctx context.Context, op operation) (adapter
 	now := s.Now()
 	expires := now.Add(s.TTL)
 	ref := s.issued.put(issuedKey{op.sub.ID, slices.Clone(op.targets), result.Secret, expires}, now)
+	if ref == "" {
+		return adapters.Reference{}, adapters.ErrNotApplied
+	}
 	return adapters.Reference{Ref: ref, ExpiresAt: &expires, KeyID: result.ID}, nil
 }
 
@@ -83,10 +86,28 @@ func (k *issuedKeyStore) put(item issuedKey, now time.Time) string {
 			delete(k.entries, id)
 		}
 	}
+	if len(k.entries) >= maxIssuedKeys {
+		return ""
+	}
 	id := disk.ID()
 	k.entries[id] = item
 	return id
 }
+
+// sweep drops expired entries; claimIssuedKey calls it too so an unclaimed key
+// can't stay in memory past its TTL without a timer per entry.
+func (k *issuedKeyStore) sweep(now time.Time) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for id, entry := range k.entries {
+		if !now.Before(entry.expires) {
+			delete(k.entries, id)
+		}
+	}
+}
+
+const maxIssuedKeys = 64
+
 func (s *Server) claimIssuedKey(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Target string `json:"target"`
