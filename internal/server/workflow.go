@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"time"
@@ -195,7 +196,11 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request, op operation) {
 			return
 		}
 		if e != nil {
-			fail(w, 502, "backend", "cannot read target: "+e.Error())
+			// Keep adapter detail out of the response body: a token scoped to
+			// one action must not learn host paths or command output. The full
+			// error stays on the server log.
+			log.Printf("read target %s: %v", a.ID, e)
+			fail(w, 502, "backend", "cannot read target")
 			return
 		}
 		actionReply(w, a, v)
@@ -241,21 +246,19 @@ func (s *Server) createPlan(w http.ResponseWriter, ctx context.Context, op opera
 			return
 		}
 		if errors.Is(e, errDockerState) {
-			fail(w, 409, "invalid_state", e.Error())
+			fail(w, 409, "invalid_state", "container state does not allow this action")
 			return
 		}
 		if errors.Is(e, adapters.ErrContainerExists) {
-			fail(w, 409, "container_exists", e.Error())
+			fail(w, 409, "container_exists", adapters.ErrContainerExists.Error())
 			return
 		}
 		if e != nil || v == "" {
-			// Keep the adapter's own diagnosis: a bare "cannot inspect target"
-			// cannot distinguish a missing dependency from a state mismatch.
-			msg := "cannot inspect target"
-			if e != nil && !errors.Is(e, adapters.ErrNotApplied) {
-				msg += ": " + e.Error()
+			// Stable text only: the adapter's own error may carry host paths.
+			if e != nil {
+				log.Printf("inspect target %s: %v", t, e)
 			}
-			fail(w, 502, "backend", msg)
+			fail(w, 502, "backend", "cannot inspect target")
 			return
 		}
 		p.Versions[t] = v
