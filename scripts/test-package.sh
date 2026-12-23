@@ -89,7 +89,32 @@ python3 - <<'PY'
 import xml.etree.ElementTree as ET
 for path in ("dist/unraid-cli.plg", "packaging/unraid-cli-ca.xml", "packaging/ca_profile.xml"):
     ET.parse(path)
-assert ET.parse("dist/unraid-cli.plg").getroot().get("launch") == "Settings/UnraidCLI"
+plg = ET.parse("dist/unraid-cli.plg").getroot()
+assert plg.get("launch") == "Settings/UnraidCLI"
+# CA shows <CHANGES> from the release plg; it must list this version's commits.
+changes = (plg.findtext("CHANGES") or "").strip().splitlines()
+assert changes[0] == "### " + plg.get("version"), changes[:1]
+assert len(changes) > 1 and all(line.startswith("- ") for line in changes[1:]), changes[:5]
+# The old fixed text must never come back as the whole changelog.
+assert "Initial packaged release" not in "\n".join(changes[1:]), changes[:5]
+# The entries are exactly this version's commit subjects, so a build that
+# stops generating them from git fails here.
+import re
+import subprocess
+# Same anchor rule as scripts/changes.py: the newest tag reachable from HEAD,
+# skipping a tag that points at HEAD itself (the version being packaged).
+tags = subprocess.run(["git", "tag", "--merged", "HEAD", "--sort=-version:refname"],
+                      capture_output=True, text=True).stdout.split()
+head = subprocess.run(["git", "rev-list", "-n1", "HEAD"], capture_output=True, text=True).stdout.strip()
+if tags and subprocess.run(["git", "rev-list", "-n1", tags[0]], capture_output=True,
+                           text=True).stdout.strip() == head:
+    tags = tags[1:]
+prev = tags[0]
+subjects = subprocess.run(["git", "log", f"{prev}..HEAD", "--no-merges", "--pretty=format:%s"],
+                          capture_output=True, text=True).stdout.splitlines()
+skip = re.compile(r"^(docs|test|ci|build|style|chore)(\(|:)|^chore\(release\)")
+expected = [f"- {s}" for s in subjects if s and not skip.match(s)][:60]
+assert changes[1:] == expected, (changes[1:3], expected[:3])
 print("XML manifests valid")
 PY
 
