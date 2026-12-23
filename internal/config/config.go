@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/lrvy/unraid-cli/internal/catalog"
@@ -219,11 +220,19 @@ func Save(dir string, s State) error {
 func Load(dir string) (State, error) {
 	s := Default()
 	s.Version = 1 // A missing version predates write-classified update checks.
-	f, e := os.Open(filepath.Join(dir, "state.json"))
+	path := filepath.Join(dir, "state.json")
+	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if e != nil {
 		return s, e
 	}
 	defer f.Close()
+	// The state directory is private to the agent (0700) and state.json holds
+	// token hashes, grants and allowlists. Refuse a file whose type, owner or
+	// permissions were widened (e.g. by an older install or an external tool);
+	// follow no symlink, since O_NOFOLLOW already closed that path.
+	if st, e := f.Stat(); e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return s, os.ErrPermission
+	}
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
 	e = d.Decode(&s)
