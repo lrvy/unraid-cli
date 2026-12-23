@@ -5,7 +5,9 @@
   <PluginAuthor>lrvy</PluginAuthor>
   <Description>
     Token-scoped remote management for Unraid 7.4.1+ with preflight plans,
-    idempotent writes and verifiable receipts.
+    idempotent writes and verifiable receipts. Configure listen, tls_cert and
+    tls_key in /boot/config/plugins/unraid-cli/unraid-cli.cfg, then restart
+    the service; issue and revoke tokens with the local unraid-agent command.
   </Description>
   <Icon>https://raw.githubusercontent.com/lrvy/unraid-cli/main/packaging/icon.png</Icon>
   <Category>Tools: Utilities:</Category>

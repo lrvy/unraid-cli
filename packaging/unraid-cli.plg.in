@@ -17,17 +17,13 @@
         project="https://github.com/&github;"
         readme="https://github.com/&github;#readme">
 
-<DESCRIPTION>
-Token-scoped remote management for Unraid 7.4.1+ with preflight plans, idempotent writes and verifiable receipts.
-</DESCRIPTION>
+<DESCRIPTION><![CDATA[
+@DESCRIPTION@
+]]></DESCRIPTION>
 
 <CHANGES>
 <![CDATA[
-### @VERSION@
-- Initial packaged release for Unraid 7.4.1+.
-- Token-scoped management actions across nine domains.
-- Durable preflight, idempotent dispatch and read-back receipts.
-- Local configuration at /boot/config/plugins/unraid-cli/unraid-cli.cfg.
+@CHANGES@
 ]]>
 </CHANGES>
 
