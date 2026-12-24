@@ -234,6 +234,8 @@ func TestDockerTemplateUnsafeEdits(t *testing.T) {
 	}
 	for _, fields := range []map[string]any{
 		{"cpuset": "2-0"}, {"cpuset": "1,1"}, {"memory": "99999999999999g"}, {"extra_params": "unsupported"},
+		{"extra_params": "--privileged"}, {"extra_params": "--cap-add=NET_ADMIN"},
+		{"extra_params": "--security-opt"}, {"extra_params": "--security-opt="},
 		{"webui": "javascript:void(0)"}, {"webui": "http://[IP]:[PORT:99999]"}, {"webui": "https://user@example.test/"}, {"icon": "file:///tmp/icon"},
 		{"config": []any{map[string]any{"type": "port", "target": "80", "value": "65536"}}},
 		{"config": []any{map[string]any{"type": "label", "target": "net.unraid.docker.webui", "value": "unvalidated"}}},
@@ -255,6 +257,56 @@ func TestDockerTemplateUnsafeEdits(t *testing.T) {
 		if _, err := d.TemplateSaveVersion(t.Context(), map[string]any{"target": "demo", "memory": "8m"}, nil); err == nil {
 			t.Fatal("ambiguous or complex selected node accepted")
 		}
+	}
+}
+
+func TestDockerTemplateSecurityOptAndRestart(t *testing.T) {
+	d := fixtureDocker(t, nil)
+	name := "dsh"
+	path, _ := d.templateFile(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithGrant(t.Context(), "docker.template.save", []string{"template:" + name})
+	in := map[string]any{
+		"target": name, "repository": "meixu6693/dsh:latest", "network": "bridge",
+		"extra_params": "--security-opt seccomp=unconfined --security-opt systempaths=unconfined --restart=unless-stopped",
+	}
+	v, err := d.TemplateSaveVersion(ctx, in, nil)
+	if err != nil {
+		t.Fatalf("TemplateSaveVersion failed: %v", err)
+	}
+	if _, err = d.SaveTemplateFields(ctx, in, nil, v); err != nil {
+		t.Fatalf("SaveTemplateFields failed: %v", err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantExtra := `<ExtraParams>--security-opt seccomp=unconfined --security-opt systempaths=unconfined --restart=unless-stopped</ExtraParams>`
+	if !bytes.Contains(b, []byte(wantExtra)) {
+		t.Fatalf("saved template missing %q: %s", wantExtra, b)
+	}
+
+	tmpl, _, err := d.deploymentTemplate(name)
+	if err != nil {
+		t.Fatalf("deploymentTemplate rejected valid security-opt template: %v", err)
+	}
+	if tmpl.ExtraParams == nil || *tmpl.ExtraParams != in["extra_params"] {
+		t.Fatalf("extra_params lost or mismatched: %v", tmpl.ExtraParams)
+	}
+
+	body := map[string]json.RawMessage{}
+	host := map[string]json.RawMessage{}
+	labels := map[string]string{}
+	if err := tmpl.engineConfig(body, host, labels); err != nil {
+		t.Fatalf("engineConfig failed: %v", err)
+	}
+	if string(host["RestartPolicy"]) != `{"MaximumRetryCount":0,"Name":"unless-stopped"}` {
+		t.Fatalf("unexpected RestartPolicy: %s", host["RestartPolicy"])
+	}
+	if string(host["SecurityOpt"]) != `["seccomp=unconfined","systempaths=unconfined"]` {
+		t.Fatalf("unexpected SecurityOpt: %s", host["SecurityOpt"])
 	}
 }
 

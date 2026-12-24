@@ -17,6 +17,8 @@ func TestTemplateSaveHostNetworkCommandAndMounts(t *testing.T) {
 		{"target": "proxy", "network": "host"},
 		{"target": "proxy", "network": "host", "extra_params": "--restart=unless-stopped"},
 		{"target": "proxy", "network": "host", "extra_params": "--restart=on-failure:5"},
+		{"target": "proxy", "network": "host", "extra_params": "--security-opt seccomp=unconfined --security-opt systempaths=unconfined --restart=unless-stopped"},
+		{"target": "proxy", "network": "host", "extra_params": "--security-opt=apparmor=unconfined"},
 		{"target": "proxy", "network": "host", "post_args": "TCP-LISTEN:17890,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:7890"},
 		{"target": "proxy", "network": "host", "config": []any{M{"type": "path", "target": "/etc/localtime", "value": "/etc/localtime", "mode": "ro"}}},
 		{"target": "proxy", "network": "host", "config": []any{M{"type": "path", "target": "/var/run/docker.sock", "value": "/var/run/docker.sock"}}},
@@ -30,6 +32,8 @@ func TestTemplateSaveHostNetworkCommandAndMounts(t *testing.T) {
 	}
 	bad := []M{
 		{"target": "proxy", "repository": "img:1", "network": "host", "extra_params": "--restart=bad"},
+		{"target": "proxy", "repository": "img:1", "network": "host", "extra_params": "--security-opt"},
+		{"target": "proxy", "repository": "img:1", "network": "host", "extra_params": "--security-opt=bad"},
 		{"target": "proxy", "repository": "img:1", "network": "host", "extra_params": "--privileged"},
 		{"target": "proxy", "repository": "img:1", "network": "host", "extra_params": "--cap-add=NET_ADMIN"},
 		{"target": "proxy", "repository": "img:1", "network": "host", "post_args": "bad\x00cmd"},

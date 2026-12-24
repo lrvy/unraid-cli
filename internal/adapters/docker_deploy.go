@@ -140,14 +140,14 @@ func (d *Docker) validatedDeploymentTemplate(name string, rebuild bool) (userTem
 					return tmpl, "", errTarget
 				}
 				// Rebuild accepts only the one typed namespace option; other
-				// deployments accept only a typed restart policy. Arbitrary
+				// deployments accept only typed restart/security options. Arbitrary
 				// docker flags are never replayed.
 				if peer := rebuildNetworkOption(node.Text); peer != "" {
 					if !rebuild || strings.HasPrefix(tmpl.Network, "container:") {
 						return tmpl, "", errTarget
 					}
 					tmpl.Network = "container:" + peer
-				} else if policy, err := templateRestartPolicy(node.Text); err != nil || policy == nil {
+				} else if _, err := parseTemplateExtraParams(node.Text); err != nil {
 					return tmpl, "", errTarget
 				}
 			}

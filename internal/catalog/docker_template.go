@@ -11,10 +11,45 @@ import (
 	"unicode/utf8"
 )
 
-// templateExtraParam is the only ExtraParams flag DockerMan templates may
-// carry through this API: a typed restart policy. Free-form docker flags stay
-// outside the supported deployment translation.
-var templateExtraParam = regexp.MustCompile(`^--restart=(no|on-failure(:[0-9]{1,6})?|always|unless-stopped)$`)
+// templateExtraParamsPattern matches supported ExtraParams flags in DockerMan templates:
+// --restart=... and --security-opt <key>=<value>.
+var (
+	templateRestartFlag     = regexp.MustCompile(`^--restart=(no|on-failure(:[0-9]{1,6})?|always|unless-stopped)$`)
+	templateSecurityOptFlag = regexp.MustCompile(`^--security-opt(=|[ 	]+)([A-Za-z0-9_.-]+=[A-Za-z0-9_.:/-]+)$`)
+)
+
+func ValidTemplateExtraParams(extra string) bool {
+	fields := strings.Fields(strings.TrimSpace(extra))
+	if len(fields) == 0 {
+		return true
+	}
+	hasRestart := false
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if templateRestartFlag.MatchString(f) {
+			if hasRestart {
+				return false // reject duplicate restart flag
+			}
+			hasRestart = true
+			continue
+		}
+		if f == "--security-opt" {
+			if i+1 >= len(fields) {
+				return false
+			}
+			i++
+			if !regexp.MustCompile(`^[A-Za-z0-9_.-]+=[A-Za-z0-9_.:/-]+$`).MatchString(fields[i]) {
+				return false
+			}
+			continue
+		}
+		if m := templateSecurityOptFlag.FindStringSubmatch(f); m != nil && strings.HasPrefix(f, "--security-opt=") {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 func dockerTemplateSaveFields() map[string]Schema {
 	entry := Schema{Type: "object", OneOf: []Schema{
@@ -29,7 +64,7 @@ func dockerTemplateSaveFields() map[string]Schema {
 		"target": dockerName, "repository": dockerImageRef, "network": pattern("^(bridge|none|host)$"),
 		"cpuset": pattern("^([0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)?$"),
 		"memory": pattern("^([0-9]+[bBkKmMgG]?)?$"), "webui": Str, "icon": Str,
-		"extra_params": pattern(templateExtraParam.String()),
+		"extra_params": Str,
 		"post_args":    Str,
 		"config":       {Type: "array", Items: &entry, MinItems: new(1), MaxItems: new(128)},
 	}
@@ -94,6 +129,11 @@ func validDockerTemplateEdit(m M) bool {
 	icon, _ := m["icon"].(string)
 	if len(m) < 2 || len(ref) > 255 || dockerImageID.Valid(ref) || !validTemplateURL(webui, true) || !validTemplateURL(icon, false) {
 		return false
+	}
+	if extra, ok := m["extra_params"].(string); ok {
+		if len(extra) > 4096 || !ValidTemplateText(extra) || !ValidTemplateExtraParams(extra) {
+			return false
+		}
 	}
 	if post, ok := m["post_args"].(string); ok {
 		if len(post) > 4096 || !ValidTemplateText(post) {

@@ -133,14 +133,19 @@ func (t userTemplate) engineConfig(body, host map[string]json.RawMessage, labels
 	}
 	if t.ExtraParams != nil {
 		// The rebuild path consumes a typed `--net=container:<peer>` option as
-		// the namespace selector, not a restart policy. Only a restart flag
-		// reaches the Engine RestartPolicy here.
+		// the namespace selector, not a restart policy. Only supported flags
+		// reach the Engine HostConfig here.
 		if rebuildNetworkOption(*t.ExtraParams) == "" {
-			policy, err := templateRestartPolicy(*t.ExtraParams)
+			extraOpts, err := parseTemplateExtraParams(*t.ExtraParams)
 			if err != nil {
 				return err
 			}
-			host["RestartPolicy"], _ = json.Marshal(policy)
+			if extraOpts.RestartPolicy != nil {
+				host["RestartPolicy"], _ = json.Marshal(extraOpts.RestartPolicy)
+			}
+			if len(extraOpts.SecurityOpt) > 0 {
+				host["SecurityOpt"], _ = json.Marshal(extraOpts.SecurityOpt)
+			}
 		}
 	}
 	if t.PostArgs != nil {
@@ -310,6 +315,58 @@ func templateCleanPath(s string) bool {
 }
 
 var templateRestartNames = map[string]bool{"no": true, "always": true, "unless-stopped": true, "on-failure": true}
+
+type templateExtraOptions struct {
+	RestartPolicy map[string]any
+	SecurityOpt   []string
+}
+
+func parseTemplateExtraParams(extra string) (*templateExtraOptions, error) {
+	trimmed := strings.TrimSpace(extra)
+	if trimmed == "" {
+		return &templateExtraOptions{}, nil
+	}
+	fields := strings.Fields(trimmed)
+	opts := &templateExtraOptions{}
+	hasRestart := false
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if strings.HasPrefix(f, "--restart=") {
+			if hasRestart {
+				return nil, errTarget
+			}
+			policy, err := templateRestartPolicy(f)
+			if err != nil {
+				return nil, err
+			}
+			opts.RestartPolicy = policy
+			hasRestart = true
+			continue
+		}
+		if f == "--security-opt" {
+			if i+1 >= len(fields) {
+				return nil, errTarget
+			}
+			i++
+			val := fields[i]
+			if !regexp.MustCompile(`^[A-Za-z0-9_.-]+=[A-Za-z0-9_.:/-]+$`).MatchString(val) {
+				return nil, errTarget
+			}
+			opts.SecurityOpt = append(opts.SecurityOpt, val)
+			continue
+		}
+		if strings.HasPrefix(f, "--security-opt=") {
+			val := strings.TrimPrefix(f, "--security-opt=")
+			if !regexp.MustCompile(`^[A-Za-z0-9_.-]+=[A-Za-z0-9_.:/-]+$`).MatchString(val) {
+				return nil, errTarget
+			}
+			opts.SecurityOpt = append(opts.SecurityOpt, val)
+			continue
+		}
+		return nil, errTarget
+	}
+	return opts, nil
+}
 
 // templateRestartPolicy translates the single allowed ExtraParams flag into
 // the typed Engine RestartPolicy. Arbitrary docker flags are not replayed.
