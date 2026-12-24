@@ -31,7 +31,8 @@ https://github.com/lrvy/unraid-cli/releases/latest/download/unraid-cli.plg
 ```
 
 The plugin manager downloads and verifies the package named in that manifest.
-Community Applications listing is pending review.
+`unraid-cli` is listed in Community Applications (Unraid CLI, Tools: Utilities): install it from
+**Apps** in the Unraid WebUI, or paste the manifest URL above into **Plugins → Install Plugin**.
 
 For a local build from source:
 
@@ -189,7 +190,7 @@ UnraidCLI** (endpoint, access policy, tokens).
 
 The current [action-by-action acceptance table](docs/ACCEPTANCE.md) covers storage, shares, Docker, VMs, networking, identity, software, hardware and system management. Each row links its native implementation and records the scope of its tests.
 
-The installed Unraid 7.4.1 development VM has exercised plugin install and upgrade, scoped TLS reads, official API keys, flash backup, and recovery of interrupted requests. Array-dependent workflows, the full release candidate and Community Applications approval have outstanding acceptance steps. [Coverage](docs/COVERAGE.md)
+The installed Unraid 7.4.1 development VM has exercised plugin install and upgrade, scoped TLS reads, official API keys, flash backup, and recovery of interrupted requests. Array-dependent workflows and the full release candidate have outstanding acceptance steps; the Community Applications listing is live (Unraid CLI, Tools: Utilities). [Coverage](docs/COVERAGE.md)
 
 <details>
 <summary>Initial development milestone (103 capabilities)</summary>
@@ -226,7 +227,7 @@ Status: ✅ done · 🚧 in progress · 🗓 planned · ⬜ not planned. The sta
 | CLI discovery, plan, call and run lookup | ✅ Done |
 | Official GraphQL version probe and `system.info.get` | ✅ Done |
 | Local settings and token administration via CLI | ✅ Done |
-| Release assets and Community Applications listing | 🚧 In progress |
+| Release assets and Community Applications listing | ✅ Done |
 | Real-NAS install, read/write and reboot acceptance | 🚧 In progress |
 | Unraid 7.4.1 VM install/upgrade/uninstall acceptance | ✅ Done |
 | GraphQL mutations and wider official-API coverage | ✅ Done |
